@@ -7,13 +7,24 @@ const HOST = '127.0.0.1';
 const PORT = 43173;
 let server;
 
+let currentState = 'starting';
+let lastError;
+
 function report(state, extra = {}) {
+  currentState = state;
   channel.post('openmaic-node-status', {
     state,
     node: process.version,
+    ...(lastError ? { error: lastError } : {}),
     ...extra,
   });
 }
+
+channel.on('openmaic-get-status', () => {
+  report(currentState, currentState === 'ready'
+    ? { host: HOST, port: PORT, healthPath: '/health' }
+    : {});
+});
 
 report('starting');
 
@@ -28,7 +39,8 @@ server = http.createServer((request, response) => {
 });
 
 server.on('error', (error) => {
-  report('error', { message: error.message, code: error.code });
+  lastError = { message: error.message, code: error.code };
+  report('error', lastError);
 });
 
 server.listen(PORT, HOST, () => {
