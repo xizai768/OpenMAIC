@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { cp, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,11 +55,11 @@ await cp(nativeDatabasePackages, path.join(nodeModules, '@electric-sql'), {
 });
 
 // Fail the build rather than shipping an APK with an incomplete Runtime
-// dependency tree. This resolves every external package from the actual
-// embedded Node project, including packages copied from the host workspace.
-const embeddedRequire = createRequire(path.join(nodeProject, 'package.json'));
+// dependency tree. Check the package manifests directly: some valid ESM-only
+// dependencies intentionally do not expose a CommonJS "require" condition.
 for (const packageName of EXTERNAL_PACKAGES) {
-  embeddedRequire.resolve(packageName);
+  const packageDirectory = path.join(nodeModules, ...packageName.split('/'));
+  await readFile(path.join(packageDirectory, 'package.json'), 'utf8');
 }
 
 console.log(
