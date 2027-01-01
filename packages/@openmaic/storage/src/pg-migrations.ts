@@ -169,7 +169,56 @@ export class SchemaMigrationInTransactionError extends Error {
 /** The default wait for a schema advisory lock: five minutes. */
 export const DEFAULT_SCHEMA_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
 
+
 const LOCK_POLL_MS = 100;
+
+// PGlite's socket adapter multiplexes PostgreSQL clients over one backend
+// session. Session advisory locks therefore cannot isolate concurrent
+// in-process migration runners. Serialize those runners with a process-local
+// FIFO lock instead.
+const processLocks = new Map<string, Promise<void>>();
+
+async function withProcessLock<T>(
+  key: string,
+  body: () => Promise<T>,
+  options: { timeoutMs?: number } = {},
+): Promise<T> {
+  const previous = processLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => gate);
+  processLocks.set(key, tail);
+
+  const timeoutMs = options.timeoutMs ?? DEFAULT_SCHEMA_LOCK_TIMEOUT_MS;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      previous,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new SchemaLockTimeoutError("process-local schema migration lock", SCHEMA_MIGRATION_LOCK_KEY, timeoutMs)),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } catch (error) {
+    // Keep our place in the queue until the preceding holder exits; otherwise
+    // a later waiter could overtake it after this timeout.
+    void previous.then(release);
+    throw error;
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+
+  try {
+    return await body();
+  } finally {
+    release();
+    if (processLocks.get(key) === tail) processLocks.delete(key);
+  }
+}
 
 /**
  * Take a session-level advisory lock on `session`, polling with
