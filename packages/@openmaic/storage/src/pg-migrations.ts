@@ -480,6 +480,33 @@ export async function applySchemaMigrations(
   const session = client ?? queryable;
   try {
     if (await isInsideTransaction(session)) throw new SchemaMigrationInTransactionError(set.store);
+    const migrate = async () => {
+      await session.query(SCHEMA_MIGRATIONS_TABLE_SQL);
+      const applied = (await readRecorded(session, [set.store])).get(set.store) ?? new Map();
+      checkRecorded(set, applied, checksums);
+      const appliedNow: number[] = [];
+      for (const migration of set.migrations) {
+        if (applied.has(migration.version)) continue;
+        await runMigration(
+          session,
+          set.store,
+          migration,
+          checksums[migration.version - 1]!,
+          rewriteSql,
+        );
+        appliedNow.push(migration.version);
+      }
+      return appliedNow;
+    };
+    if (process.env.OPENMAIC_ANDROID_HOST === '1') {
+      // PGlite Socket multiplexes virtual clients over one backend session, so
+      // PostgreSQL session advisory locks are not isolated between clients.
+      return await withProcessLock(
+        `schema-migration:${SCHEMA_MIGRATION_LOCK_KEY}`,
+        migrate,
+        { timeoutMs: options.lockTimeoutMs },
+      );
+    }
     return await withSessionAdvisoryLock(
       session,
       SCHEMA_MIGRATION_LOCK_KEY,
@@ -487,24 +514,7 @@ export async function applySchemaMigrations(
         name: 'schema migration lock',
         ...(options.lockTimeoutMs === undefined ? {} : { timeoutMs: options.lockTimeoutMs }),
       },
-      async () => {
-        await session.query(SCHEMA_MIGRATIONS_TABLE_SQL);
-        const applied = (await readRecorded(session, [set.store])).get(set.store) ?? new Map();
-        checkRecorded(set, applied, checksums);
-        const appliedNow: number[] = [];
-        for (const migration of set.migrations) {
-          if (applied.has(migration.version)) continue;
-          await runMigration(
-            session,
-            set.store,
-            migration,
-            checksums[migration.version - 1]!,
-            rewriteSql,
-          );
-          appliedNow.push(migration.version);
-        }
-        return appliedNow;
-      },
+      migrate,
     );
   } finally {
     client?.release();
