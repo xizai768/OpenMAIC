@@ -8,13 +8,14 @@ import pg from 'pg';
 
 const { Pool } = pg;
 const dataDir = await mkdtemp(join(tmpdir(), 'openmaic-pglite-'));
+const port = Number(process.env.PGLITE_TEST_PORT || 55439);
 let db;
 let server;
 let pool;
 
 async function startDatabase() {
   db = await PGlite.create(dataDir);
-  server = new PGLiteSocketServer({ db, host: '127.0.0.1', port: Number(process.env.PGLITE_TEST_PORT || 55439) });
+  server = new PGLiteSocketServer({ db, host: '127.0.0.1', port });
   await server.start();
 }
 
@@ -27,23 +28,22 @@ async function stopDatabase() {
   db = undefined;
 }
 
-try {
-  // Reserve a deterministic loopback port, then hand it to the socket server.
-  // CI runs this test in an isolated job; the port can be overridden if needed.
-  const port = Number(process.env.PGLITE_TEST_PORT || 55439);
-  db = await PGlite.create(dataDir);
-  server = new PGLiteSocketServer({ db, host: '127.0.0.1', port });
-  await server.start();
-  pool = new Pool({
+function createPool(max) {
+  return new Pool({
     host: '127.0.0.1',
     port,
     user: 'postgres',
     password: 'postgres',
     database: 'postgres',
-    max: 1,
+    max,
     ssl: false,
     connectionTimeoutMillis: 10000,
   });
+}
+
+try {
+  await startDatabase();
+  pool = createPool(1);
 
   const version = await pool.query('select version() as version');
   assert.match(version.rows[0].version, /PostgreSQL/i);
@@ -53,11 +53,11 @@ try {
   await pool.query('begin');
   await pool.query('insert into android_spike values ($1, $2)', [2, 'transaction']);
   await pool.query('rollback');
-  const rows = await pool.query('select id, value from android_spike order by id');
-  assert.deepEqual(rows.rows, [{ id: 1, value: 'persisted' }]);
+  assert.deepEqual(
+    (await pool.query('select id, value from android_spike order by id')).rows,
+    [{ id: 1, value: 'persisted' }],
+  );
 
-  // Exercise the same parameterized statements and transaction boundaries used
-  // by the persistence layer, without assuming that socket multiplexing works.
   const client = await pool.connect();
   try {
     await client.query('begin');
@@ -67,16 +67,56 @@ try {
     client.release();
   }
 
+  // The storage layer checks out independent clients for concurrent transactions.
+  // Use a pool > 1 and deliberately interleave transaction bodies to detect
+  // accidental transaction sharing or cross-client visibility.
+  await pool.end();
+  pool = createPool(4);
+  await pool.query('create table concurrent_spike (id integer primary key, marker text not null)');
+  await Promise.all(
+    Array.from({ length: 4 }, async (_, index) => {
+      const connection = await pool.connect();
+      try {
+        await connection.query('begin');
+        await connection.query(
+          'insert into concurrent_spike (id, marker) values ($1, $2)',
+          [index + 1, `tx-${index + 1}`],
+        );
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        const own = await connection.query(
+          'select marker from concurrent_spike where id = $1',
+          [index + 1],
+        );
+        assert.deepEqual(own.rows, [{ marker: `tx-${index + 1}` }]);
+        await connection.query('commit');
+      } catch (error) {
+        await connection.query('rollback').catch(() => {});
+        throw error;
+      } finally {
+        connection.release();
+      }
+    }),
+  );
+  const concurrentRows = await pool.query(
+    'select id, marker from concurrent_spike order by id',
+  );
+  assert.equal(concurrentRows.rows.length, 4);
+
   await stopDatabase();
   await startDatabase();
-  pool = new Pool({
-    host: '127.0.0.1', port, user: 'postgres', password: 'postgres',
-    database: 'postgres', max: 1, ssl: false, connectionTimeoutMillis: 10000,
-  });
-  const restored = await pool.query('select id, value from android_spike');
-  assert.deepEqual(restored.rows, [{ id: 1, value: 'updated' }]);
+  pool = createPool(1);
+  assert.deepEqual(
+    (await pool.query('select id, value from android_spike')).rows,
+    [{ id: 1, value: 'updated' }],
+  );
+  assert.equal(
+    (await pool.query('select count(*)::int as count from concurrent_spike')).rows[0].count,
+    4,
+  );
 
-  console.log('PASS: pg Pool protocol, parameter binding, transactions, rollback, and PGlite filesystem persistence');
+  console.log(
+    'PASS: pg Pool protocol, parameter binding, transactions, rollback, concurrent clients, and filesystem persistence',
+  );
 } finally {
   await stopDatabase().catch(() => {});
   await rm(dataDir, { recursive: true, force: true });
