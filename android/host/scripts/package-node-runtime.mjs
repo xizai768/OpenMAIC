@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { cp, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,10 +34,14 @@ await mkdir(nodeModules, { recursive: true });
 // standalone tracer cannot see imports inside the separately-built Runtime
 // bundle, so they must be copied explicitly into the embedded Node project.
 // Keep PGlite on the Android-host versions rather than the root workspace's
-// development versions.
+// development versions. yaml is installed by the Android host because it is
+// a transitive dependency of the app's tooling, not a root direct dependency.
 for (const packageName of EXTERNAL_PACKAGES) {
   if (packageName.startsWith('@electric-sql/')) continue;
-  const source = path.join(root, 'node_modules', ...packageName.split('/'));
+  const source =
+    packageName === 'yaml'
+      ? path.join(root, 'android', 'host', 'node_modules', 'yaml')
+      : path.join(root, 'node_modules', ...packageName.split('/'));
   const destination = path.join(nodeModules, ...packageName.split('/'));
   await mkdir(path.dirname(destination), { recursive: true });
   await cp(source, destination, { recursive: true, dereference: true });
@@ -49,6 +54,14 @@ await cp(nativeDatabasePackages, path.join(nodeModules, '@electric-sql'), {
   recursive: true,
   dereference: true,
 });
+
+// Fail the build rather than shipping an APK with an incomplete Runtime
+// dependency tree. This resolves every external package from the actual
+// embedded Node project, including packages copied from the host workspace.
+const embeddedRequire = createRequire(path.join(nodeProject, 'package.json'));
+for (const packageName of EXTERNAL_PACKAGES) {
+  embeddedRequire.resolve(packageName);
+}
 
 console.log(
   `Packaged Next standalone, Runtime bundle, ${EXTERNAL_PACKAGES.length} external Runtime dependencies, and Android PGlite dependencies into android/host/public/nodejs`,
