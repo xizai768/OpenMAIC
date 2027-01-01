@@ -36,6 +36,8 @@ export const EXTERNAL_PACKAGES = [
   'sharp',
   '@napi-rs/canvas',
   'pg',
+  '@electric-sql/pglite',
+  '@electric-sql/pglite-socket',
   'undici',
   '@aws-sdk/client-s3',
   '@aws-sdk/s3-request-presigner',
