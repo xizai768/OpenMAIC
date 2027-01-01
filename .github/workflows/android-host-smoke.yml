@@ -106,11 +106,20 @@ jobs:
             "$ALIGNED_APK"
 
           mv "$SIGNED_APK" "$APK"
-          VERIFY_OUTPUT="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" 2>&1)"
-          printf '%s\n' "$VERIFY_OUTPUT"
-          grep -Fq "Verified using v1 scheme (JAR signing): true" <<< "$VERIFY_OUTPUT"
-          grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$VERIFY_OUTPUT"
-          grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true" <<< "$VERIFY_OUTPUT"
+          # Verify modern Android schemes against the APK's declared min SDK.
+          MODERN_VERIFY="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" 2>&1)"
+          printf '%s\n' "$MODERN_VERIFY"
+          grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$MODERN_VERIFY"
+          grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true" <<< "$MODERN_VERIFY"
+
+          # A normal verify may skip v1 when minSdkVersion >= 24. Lower only
+          # the verifier's inspection range to API 23 to test whether the
+          # legacy JAR signature is actually present and valid.
+          LEGACY_VERIFY="$("$BUILD_TOOLS/apksigner" verify --min-sdk-version 23 --verbose "$APK" 2>&1)"
+          printf '%s\n' "$LEGACY_VERIFY"
+          grep -Fq "Verified using v1 scheme (JAR signing): true" <<< "$LEGACY_VERIFY"
+
+          jarsigner -verify "$APK"
           "$BUILD_TOOLS/zipalign" -c -v 4 "$APK"
           test -s "$APK"
       - name: Upload debug APK
