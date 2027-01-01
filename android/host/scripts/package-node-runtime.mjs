@@ -14,6 +14,7 @@ const runtimeBundle = path.join(root, 'dist', 'runtime', current.id);
 await mkdir(nodeProject, { recursive: true });
 await cp(standalone, nodeProject, {
   recursive: true,
+  dereference: true,
   filter: (source) => source !== standalonePackage,
 });
 await cp(path.join(root, '.next', 'static'), path.join(nodeProject, '.next', 'static'), {
@@ -28,6 +29,7 @@ const nativeDatabasePackages = path.join(root, 'android', 'host', 'node_modules'
 await mkdir(path.join(nodeProject, 'node_modules'), { recursive: true });
 await cp(nativeDatabasePackages, path.join(nodeProject, 'node_modules', '@electric-sql'), {
   recursive: true,
+  dereference: true,
 });
 
 console.log('Packaged Next standalone, Runtime bundle, and PGlite dependencies into android/host/public/nodejs');
