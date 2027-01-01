@@ -75,6 +75,37 @@ try {
   await pool.query('create table concurrent_spike (id integer primary key, marker text not null)');
   await pool.query('select pg_advisory_lock($1)', [71310523]);
   await pool.query('select pg_advisory_unlock($1)', [71310523]);
+
+  console.log('PHASE: LISTEN/NOTIFY round-trip');
+  const listener = new pg.Client({
+    host: '127.0.0.1',
+    port,
+    user: 'postgres',
+    password: 'postgres',
+    database: 'postgres',
+    ssl: false,
+    connectionTimeoutMillis: 10000,
+  });
+  try {
+    await listener.connect();
+    await listener.query('LISTEN openmaic_android_notify_test');
+    const notification = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('LISTEN/NOTIFY timed out')), 3000);
+      listener.once('notification', (message) => {
+        clearTimeout(timeout);
+        resolve(message);
+      });
+    });
+    await pool.query('SELECT pg_notify($1, $2)', [
+      'openmaic_android_notify_test',
+      'android-notify-payload',
+    ]);
+    const message = await notification;
+    assert.equal(message.channel, 'openmaic_android_notify_test');
+    assert.equal(message.payload, 'android-notify-payload');
+  } finally {
+    await listener.end().catch(() => {});
+  }
   console.log('PHASE: queue four concurrent client transactions across five pool connections');
   await Promise.all(
     Array.from({ length: 4 }, async (_, index) => {
@@ -122,7 +153,7 @@ try {
   );
 
   console.log(
-    'PASS: pg Pool protocol, parameter binding, serialized concurrent transaction scopes, advisory locks, and filesystem persistence',
+    'PASS: pg Pool protocol, parameter binding, serialized concurrent transaction scopes, advisory locks, LISTEN/NOTIFY, and filesystem persistence',
   );
 } finally {
   await stopDatabase().catch(() => {});
