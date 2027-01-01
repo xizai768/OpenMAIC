@@ -175,3 +175,44 @@ This test is deliberately stricter than the migration-only test. If it fails, us
 5. Build, install and smoke-test the APK; only then publish an APK artifact.
 
 No APK exists yet. The current progress is a verified database compatibility foundation plus an application-provider integration test now queued in CI, not a usable Android application.
+
+
+## Progress update — 2027-01-01 (provider and Android host)
+
+### Database gate: passed
+
+GitHub Actions run #14 completed the three database checks successfully:
+
+- The socket-backed PostgreSQL wire-protocol spike passed with a five-client `pg.Pool`, four concurrent independent transactions, advisory locks, parameter binding, rollback/commit and filesystem persistence across a PGlite restart.
+- The real application migration suite passed for all 26 entries in `APP_SCHEMA_STORES`; a second boot applied no migrations, confirming idempotence.
+- The new `android-pglite-provider.test.ts` passed. It calls the real `getServerPersistenceProvider()` used by application routes, constructs runtime and asset stores, and completes the provider's schema and asset-reference initialization.
+
+This is a significant compatibility result, but it is still a Node-host test. The socket test uses PGlite 0.6.4 with PGlite Socket 0.3.5; the in-process schema/provider tests use the upstream workspace PGlite 0.3.x dependency. The Android app must still validate the actual filesystem backend, native runtime, and long-lived worker behavior.
+
+### Android host spike: added
+
+Added `android/host/` as a separate Capacitor shell so the Next.js monorepo and its existing desktop build remain undisturbed. It currently pins Capacitor 9.2.1 and `@capawesome/capacitor-nodejs` 0.4.0. The Node plugin's published compatibility table maps 0.4.x to Capacitor 9.x; it embeds Node.js 24.5.0, starts once per app launch, and provides the persistent `app.datadir()` location through the `bridge` module.
+
+The placeholder Node entrypoint:
+
+- loads the native `bridge` module;
+- starts a minimal HTTP health server on `127.0.0.1:43173`;
+- reports readiness to the Capacitor WebView and supports a status query so early startup messages are not lost;
+- obtains the native persistent-data directory without storing app data in the replaceable packaged project directory;
+- handles pause/resume without attempting to stop or restart the single Node runtime.
+
+The WebView is intentionally a small host diagnostic page. It is not yet the OpenMAIC UI and does not contain the full application server.
+
+### Build automation
+
+Added `.github/workflows/android-host-smoke.yml`. It installs the host dependencies, builds the web shell, generates the native Android project, syncs the Node plugin, assembles a debug APK and uploads it as a short-lived CI artifact. Run #4 is currently in progress. A green build will prove the Android project and Node plugin package compile and package; it will not by itself prove runtime behavior on a phone.
+
+### Next implementation gates
+
+1. Finish the debug APK CI build and fix all Android/Gradle/plugin packaging errors.
+2. Add a device/emulator runtime test for the embedded Node bridge and `/health` endpoint.
+3. Audit the complete OpenMAIC server dependency graph for Android ARM64 native addons and unsupported Node APIs.
+4. Replace the smoke entrypoint with persistent PGlite Socket initialization under `app.datadir()`, then start the real Runtime and Next.js in one Node process with coordinated shutdown.
+5. Exercise courses, sessions, generation, files, exports, and app force-stop/restart persistence before calling the APK usable.
+
+No full OpenMAIC APK has been delivered yet. The current artifacts are source code and CI tests; the Android smoke APK is being built to validate the host layer only.
