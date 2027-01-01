@@ -1,0 +1,31 @@
+name: Android database compatibility spike
+
+on:
+  push:
+    branches:
+      - android/experimental-port
+    paths:
+      - "android/spikes/pglite-pg-compat/**"
+      - ".github/workflows/android-db-spike.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pglite-pg-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: android/spikes/pglite-pg-compat/package.json
+      - name: Install isolated spike dependencies
+        working-directory: android/spikes/pglite-pg-compat
+        run: npm install --no-audit --no-fund
+      - name: Test pg Pool compatibility and persistence
+        working-directory: android/spikes/pglite-pg-compat
+        run: npm test
