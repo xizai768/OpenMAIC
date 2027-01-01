@@ -23,7 +23,7 @@ async function persistentInstanceSecret(): Promise<string> {
   }
   const secret = randomBytes(32).toString('base64');
   try {
-    await writeFile(file, secret + '\\n', { flag: 'wx', mode: 0o600 });
+    await writeFile(file, secret + '\n', { flag: 'wx', mode: 0o600 });
     return secret;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
