@@ -80,6 +80,7 @@ const hostState = {
   database,
   databaseServer,
   runtime,
+  persistence,
   dataRoot,
 };
 (globalThis as typeof globalThis & { __OPENMAIC_ANDROID_HOST__?: typeof hostState })
