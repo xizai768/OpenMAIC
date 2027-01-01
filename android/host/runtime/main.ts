@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { PGlite } from '@electric-sql/pglite';
@@ -13,6 +13,25 @@ if (!dataRoot) {
 }
 
 await mkdir(dataRoot, { recursive: true });
+
+async function persistentInstanceSecret(): Promise<string> {
+  const file = path.join(dataRoot, 'openmaic-instance-secret.key');
+  try {
+    return (await readFile(file, 'utf8')).trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  const secret = randomBytes(32).toString('base64');
+  try {
+    await writeFile(file, secret + '\\n', { flag: 'wx', mode: 0o600 });
+    return secret;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    return (await readFile(file, 'utf8')).trim();
+  }
+}
+
+const instanceSecret = await persistentInstanceSecret();
 const databaseDirectory = path.join(dataRoot, 'openmaic-database');
 const database = await PGlite.create(databaseDirectory);
 await database.waitReady;
@@ -35,6 +54,8 @@ process.env.OPENMAIC_ANDROID_HOST = '1';
 process.env.DATABASE_URL =
   'postgres://postgres:postgres@127.0.0.1:55439/postgres?sslmode=disable';
 process.env.OPENMAIC_RUNTIME_SERVICE_KEY = serviceKey;
+process.env.OPENMAIC_SECRET_KEY = instanceSecret;
+process.env.OPENMAIC_CLASSROOMS_DIR = path.join(dataRoot, 'classrooms');
 process.env.OPENMAIC_RUNTIME_CONNECTION_FILE = connectionFile;
 process.env.OPENMAIC_RUNTIME_HOST = '127.0.0.1';
 process.env.OPENMAIC_RUNTIME_PORT = '0';
