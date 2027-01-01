@@ -12,14 +12,6 @@ let db;
 let server;
 let pool;
 
-async function startDatabase() {
-  db = await PGlite.create(dataDir);
-  server = new PGLiteSocketServer({ db, host: '127.0.0.1', port: 0 });
-  await server.start();
-  // PGLiteSocketServer currently documents its default port, but not a public
-  // address getter. Use a reserved ephemeral loopback port for this isolated CI test.
-}
-
 async function stopDatabase() {
   await pool?.end();
   pool = undefined;
