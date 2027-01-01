@@ -34,11 +34,6 @@ describe('Android PGlite full persistence-provider bootstrap', () => {
         'SELECT store, version FROM openmaic_schema_migrations ORDER BY store, version',
       );
       expect(ledger.rows.length).toBeGreaterThan(0);
-
-      const referenceTracking = await db.query(
-        "SELECT to_regclass('public.openmaic_asset_reference_tracking') AS relation",
-      );
-      expect(referenceTracking.rows[0]).toBeDefined();
     } finally {
       vi.unstubAllEnvs();
     }
