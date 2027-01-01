@@ -26,6 +26,8 @@ try {
 
   const host = globalThis.__OPENMAIC_ANDROID_HOST__;
   assert.ok(host, 'Android host runtime state was not published');
+  assert.ok(host.persistence?.runtimeStore, 'OpenMAIC runtime persistence store was not initialized');
+  assert.ok(host.persistence?.assetStore, 'OpenMAIC asset persistence store was not initialized');
   assert.ok(process.env.OPENMAIC_RUNTIME_URL, 'Runtime URL was not configured');
   assert.ok(process.env.OPENMAIC_RUNTIME_SERVICE_KEY, 'Runtime service key was not configured');
   assert.ok(process.env.OPENMAIC_SECRET_KEY, 'Persistent instance secret was not configured');
