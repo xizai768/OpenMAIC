@@ -100,7 +100,7 @@ if (!persistence.runtimeStore || !persistence.assetStore) {
 }
 
 hostState.persistence = persistence;
-const runtime = await startRuntime({ workers: false, localClients: 'optional' });
+const runtime = await startRuntime({ workers: false, localClients: 'optional', signalHandling: false });
 hostState.runtime = runtime;
 process.env.OPENMAIC_RUNTIME_URL = runtime.url;
 
