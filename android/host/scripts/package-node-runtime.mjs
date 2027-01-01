@@ -53,3 +53,5 @@ await cp(nativeDatabasePackages, path.join(nodeModules, '@electric-sql'), {
 console.log(
   `Packaged Next standalone, Runtime bundle, ${EXTERNAL_PACKAGES.length} external Runtime dependencies, and Android PGlite dependencies into android/host/public/nodejs`,
 );
+
+// Keep this packaging path covered by the public APK release workflow.
