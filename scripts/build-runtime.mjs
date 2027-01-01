@@ -44,6 +44,8 @@ export const EXTERNAL_PACKAGES = [
   '@aws-sdk/credential-providers',
   '@earendil-works/pi-ai',
   '@earendil-works/pi-agent-core',
+  // pi-agent-core imports this package at runtime from its prompt templates.
+  'yaml',
   // Finds its prompts from where its own file is.
   '@openmaic/generation',
 ];
@@ -70,7 +72,7 @@ const WORKER = /new Worker\(/g;
 const WORKER_FILE = /new Worker\(\s*join\(process\.cwd\(\), '([^']+\.mjs)'\)/g;
 
 /**
- * Reads this repository's files: notes in `read` what each was at that moment,
+ * Reads this repository's files: notes in `read` what they were at that moment,
  * and points `new Worker(join(process.cwd(), '<file>.mjs'))` at the bundled
  * worker, as Turbopack does.
  */
