@@ -10,7 +10,7 @@ const rootScope = path.join(root, 'node_modules', '@electric-sql');
 await mkdir(rootScope, { recursive: true });
 for (const name of await readdir(hostScope)) {
   if (name === 'pglite') continue; // use the workspace's exact 0.3.16 package
-  await cp(path.join(hostScope, name), path.join(rootScope, name), { recursive: true });
+  await cp(path.join(hostScope, name), path.join(rootScope, name), { recursive: true, dereference: true });
 }
 
 const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'openmaic-android-runtime-'));
