@@ -14,7 +14,7 @@ await Nodejs.addListener('message', (event) => {
     const payload = event.args?.[0] as Record<string, unknown> | undefined;
     if (payload?.state === 'web-ready' && typeof payload.url === 'string') {
       show('OpenMAIC 服务已就绪，正在打开应用…', payload);
-      if (payload.url === 'http://127.0.0.1:3000') window.location.replace(payload.url);
+      if (payload.url.startsWith('http://127.0.0.1:')) window.location.replace(payload.url);
     } else if (payload?.state === 'error') {
       show('OpenMAIC 启动失败。', payload);
     } else if (payload?.state === 'runtime-ready') {
