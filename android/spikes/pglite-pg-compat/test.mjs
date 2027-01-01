@@ -72,11 +72,15 @@ try {
   // accidental transaction sharing or cross-client visibility.
   await pool.end();
   pool = createPool(4);
+  console.log('PHASE: create concurrent table');
+  pool.on('error', (error) => console.error('POOL ERROR:', error));
   await pool.query('create table concurrent_spike (id integer primary key, marker text not null)');
+  console.log('PHASE: start four concurrent transactions');
   await Promise.all(
     Array.from({ length: 4 }, async (_, index) => {
       const connection = await pool.connect();
       try {
+        console.log(`CLIENT ${index + 1}: begin`);
         await connection.query('begin');
         await connection.query(
           'insert into concurrent_spike (id, marker) values ($1, $2)',
@@ -89,6 +93,7 @@ try {
         );
         assert.deepEqual(own.rows, [{ marker: `tx-${index + 1}` }]);
         await connection.query('commit');
+        console.log(`CLIENT ${index + 1}: committed`);
       } catch (error) {
         await connection.query('rollback').catch(() => {});
         throw error;
@@ -97,11 +102,13 @@ try {
       }
     }),
   );
+  console.log('PHASE: verify concurrent rows');
   const concurrentRows = await pool.query(
     'select id, marker from concurrent_spike order by id',
   );
   assert.equal(concurrentRows.rows.length, 4);
 
+  console.log('PHASE: restart persistent database');
   await stopDatabase();
   await startDatabase();
   pool = createPool(1);
