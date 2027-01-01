@@ -69,6 +69,32 @@ jobs:
       - name: Assemble debug APK
         working-directory: android/host/android
         run: ./gradlew --no-daemon assembleDebug
+      - name: Re-sign APK and verify Android certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android/host/android/app/build/outputs/apk/debug/app-debug.apk"
+          KEYSTORE="$RUNNER_TEMP/openmaic-debug.keystore"
+          SIGNED_APK="$RUNNER_TEMP/app-debug-signed.apk"
+          PASS="openmaic-ci-temporary"
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE" \
+            -storepass "$PASS" \
+            -keypass "$PASS" \
+            -alias openmaic \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=OpenMAIC Android CI, OU=Build, O=OpenMAIC, C=SG"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KEYSTORE" \
+            --ks-key-alias openmaic \
+            --ks-pass "pass:$PASS" \
+            --key-pass "pass:$PASS" \
+            --out "$SIGNED_APK" \
+            "$APK"
+          mv "$SIGNED_APK" "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          test -s "$APK"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
