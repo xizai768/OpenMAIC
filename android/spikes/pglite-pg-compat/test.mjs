@@ -67,15 +67,15 @@ try {
     client.release();
   }
 
-  // The storage layer checks out independent clients for concurrent transactions.
-  // Use a pool > 1 and deliberately interleave transaction bodies to detect
-  // accidental transaction sharing or cross-client visibility.
+  // The storage layer checks out independent clients. PGlite itself has one
+  // backend session, so the socket multiplexer must queue transaction scopes
+  // rather than interleave their statements into the same transaction.
   console.log('PHASE: create concurrent table');
   pool.on('error', (error) => console.error('POOL ERROR:', error));
   await pool.query('create table concurrent_spike (id integer primary key, marker text not null)');
   await pool.query('select pg_advisory_lock($1)', [71310523]);
   await pool.query('select pg_advisory_unlock($1)', [71310523]);
-  console.log('PHASE: start four concurrent transactions across five pool connections');
+  console.log('PHASE: queue four concurrent client transactions across five pool connections');
   await Promise.all(
     Array.from({ length: 4 }, async (_, index) => {
       const connection = await pool.connect();
@@ -122,7 +122,7 @@ try {
   );
 
   console.log(
-    'PASS: pg Pool protocol, parameter binding, concurrent independent transactions, advisory locks, and filesystem persistence',
+    'PASS: pg Pool protocol, parameter binding, serialized concurrent transaction scopes, advisory locks, and filesystem persistence',
   );
 } finally {
   await stopDatabase().catch(() => {});
