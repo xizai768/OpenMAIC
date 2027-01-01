@@ -1,4 +1,4 @@
-name: Android embedded Node host smoke build
+name: Android embedded OpenMAIC build
 
 on:
   push:
@@ -6,6 +6,10 @@ on:
       - android/experimental-port
     paths:
       - "android/host/**"
+      - "scripts/build-runtime.mjs"
+      - "next.config.ts"
+      - "tsconfig.json"
+      - "tsconfig.build.json"
       - ".github/workflows/android-host-smoke.yml"
   workflow_dispatch:
 
@@ -15,12 +19,15 @@ permissions:
 jobs:
   build-debug-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -29,24 +36,40 @@ jobs:
         with:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
+      - name: Install OpenMAIC workspace dependencies
+        run: pnpm install --frozen-lockfile
       - name: Install Android host dependencies
         working-directory: android/host
         run: npm install --no-audit --no-fund
-      - name: Build web shell
+      - name: Build OpenMAIC standalone server
+        env:
+          OPENMAIC_ANDROID_HOST: "1"
+          NEXT_TELEMETRY_DISABLED: "1"
+          NODE_OPTIONS: "--max-old-space-size=6144"
+        run: pnpm build
+      - name: Build in-process Android Runtime bundle
+        run: node scripts/build-runtime.mjs android/host/runtime/main.ts
+      - name: Package Next.js, Runtime and PGlite into the Node project
+        run: node android/host/scripts/package-node-runtime.mjs
+      - name: Build Capacitor WebView shell
         working-directory: android/host
         run: npm run build
+      - name: Copy the packaged Node project into the app
+        run: node android/host/scripts/copy-node-runtime.mjs
       - name: Generate and sync Android project
         working-directory: android/host
         run: |
           npx cap add android
           npx cap sync android
+      - name: Allow local loopback HTTP in Android WebView
+        run: node android/host/scripts/patch-android-manifest.mjs
       - name: Assemble debug APK
         working-directory: android/host/android
         run: ./gradlew --no-daemon assembleDebug
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: openmaic-android-host-debug
+          name: openmaic-android-debug
           path: android/host/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
