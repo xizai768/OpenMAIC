@@ -7,6 +7,7 @@ on:
     paths:
       - "android/spikes/pglite-pg-compat/**"
       - "tests/persistence/android-pglite-schema.test.ts"
+      - "tests/persistence/android-pglite-provider.test.ts"
       - ".github/workflows/android-db-spike.yml"
   workflow_dispatch:
 
@@ -32,3 +33,5 @@ jobs:
         run: npm install --no-audit --no-fund && npm test
       - name: Test every real OpenMAIC application schema on PGlite
         run: pnpm exec vitest run tests/persistence/android-pglite-schema.test.ts
+      - name: Test full OpenMAIC persistence provider bootstrap on PGlite
+        run: pnpm exec vitest run tests/persistence/android-pglite-provider.test.ts
