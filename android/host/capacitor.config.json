@@ -2,6 +2,10 @@
   "appId": "com.openmaic.android",
   "appName": "OpenMAIC",
   "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "allowNavigation": ["127.0.0.1"]
+  },
   "plugins": {
     "Nodejs": {
       "nodeDir": "nodejs",
