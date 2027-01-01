@@ -39,8 +39,15 @@ try {
   const query = await pool.query('SELECT 1 AS ok');
   assert.equal(query.rows[0].ok, 1, 'pg.Pool could not query the embedded PGlite server');
 
+  // The capabilities endpoint is an owner-local API. Use the local token
+  // written to the private runtime connection file, not the service key
+  // (which authenticates service-to-service calls).
+  const connection = JSON.parse(
+    await readFile(process.env.OPENMAIC_RUNTIME_CONNECTION_FILE, 'utf8'),
+  );
+  assert.ok(connection.token, 'Runtime did not publish its local owner token');
   const response = await fetch(process.env.OPENMAIC_RUNTIME_URL + '/v1/capabilities', {
-    headers: { authorization: 'Bearer ' + process.env.OPENMAIC_RUNTIME_SERVICE_KEY },
+    headers: { authorization: 'Bearer ' + connection.token },
   });
   const body = await response.text();
   assert.equal(response.status, 200, 'Runtime capabilities endpoint failed: ' + body);
