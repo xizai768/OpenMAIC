@@ -1,0 +1,11 @@
+{
+  "appId": "com.openmaic.android",
+  "appName": "OpenMAIC",
+  "webDir": "dist",
+  "plugins": {
+    "Nodejs": {
+      "nodeDir": "nodejs",
+      "startMode": "auto"
+    }
+  }
+}
