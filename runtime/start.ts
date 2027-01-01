@@ -166,6 +166,8 @@ export interface StartRuntimeOptions {
    * optional next to a web server, whose pages work without the file.
    */
   localClients?: 'required' | 'optional';
+  /** Let a co-located web host own signal shutdown and close this listener before its DB pool. */
+  signalHandling?: boolean;
   env?: RuntimeEnv;
 }
 
@@ -399,8 +401,10 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
   // streams at once.
   closeBeforeDatabase(close);
   const onSignal = () => void close();
-  process.once('SIGTERM', onSignal);
-  process.once('SIGINT', onSignal);
+  if (options.signalHandling !== false) {
+    process.once('SIGTERM', onSignal);
+    process.once('SIGINT', onSignal);
+  }
 
   return { url, connectionFile: config.connectionFile, close };
 }
