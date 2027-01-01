@@ -28,7 +28,10 @@ await Nodejs.addListener('ready', () => {
 
 try {
   const state = await Nodejs.isReady();
-  if (state.ready) show('Node.js Bridge 已就绪，等待本地服务启动…');
+  if (state.ready) {
+    show('Node.js Bridge 已就绪，正在读取服务状态…');
+    await Nodejs.send({ eventName: 'openmaic-get-status' });
+  }
 } catch (error) {
   show('无法连接内嵌 Node.js。', { error: String(error) });
 }
