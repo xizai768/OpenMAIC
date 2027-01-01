@@ -13,6 +13,15 @@ if (!dataRoot) {
 }
 
 await mkdir(dataRoot, { recursive: true });
+const homeDirectory = path.join(dataRoot, 'home');
+const cacheDirectory = path.join(dataRoot, 'cache');
+const temporaryDirectory = path.join(dataRoot, 'tmp');
+const classroomsDirectory = path.join(dataRoot, 'classrooms');
+await Promise.all(
+  [homeDirectory, cacheDirectory, temporaryDirectory, classroomsDirectory].map((directory) =>
+    mkdir(directory, { recursive: true }),
+  ),
+);
 
 async function persistentInstanceSecret(): Promise<string> {
   const file = path.join(dataRoot, 'openmaic-instance-secret.key');
@@ -61,11 +70,14 @@ await mkdir(path.dirname(connectionFile), { recursive: true });
 process.env.NODE_ENV = 'production';
 process.env.NEXT_TELEMETRY_DISABLED = '1';
 process.env.OPENMAIC_ANDROID_HOST = '1';
+process.env.HOME = homeDirectory;
+process.env.XDG_CACHE_HOME = cacheDirectory;
+process.env.TMPDIR = temporaryDirectory;
 process.env.DATABASE_URL =
   'postgres://postgres:postgres@127.0.0.1:55439/postgres?sslmode=disable';
 process.env.OPENMAIC_RUNTIME_SERVICE_KEY = serviceKey;
 process.env.OPENMAIC_SECRET_KEY = instanceSecret;
-process.env.OPENMAIC_CLASSROOMS_DIR = path.join(dataRoot, 'classrooms');
+process.env.OPENMAIC_CLASSROOMS_DIR = classroomsDirectory;
 process.env.OPENMAIC_RUNTIME_CONNECTION_FILE = connectionFile;
 process.env.OPENMAIC_RUNTIME_HOST = '127.0.0.1';
 process.env.OPENMAIC_RUNTIME_PORT = '0';
