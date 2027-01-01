@@ -76,6 +76,32 @@ try {
   await pool.query('select pg_advisory_lock($1)', [71310523]);
   await pool.query('select pg_advisory_unlock($1)', [71310523]);
 
+  console.log('PHASE: session-level advisory lock isolation');
+  const lockA = await pool.connect();
+  const lockB = await pool.connect();
+  const sessionLockKey = 71310524;
+  try {
+    await lockA.query('select pg_advisory_lock($1)', [sessionLockKey]);
+    const tryOtherSession = await Promise.race([
+      lockB.query('select pg_try_advisory_lock($1) as acquired', [sessionLockKey]),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('second session advisory lock check timed out')), 3000),
+      ),
+    ]);
+    if (tryOtherSession.rows[0].acquired) {
+      await lockB.query('select pg_advisory_unlock($1)', [sessionLockKey]);
+    }
+    await lockA.query('select pg_advisory_unlock($1)', [sessionLockKey]);
+    assert.equal(
+      tryOtherSession.rows[0].acquired,
+      false,
+      'PGlite socket did not isolate session-level advisory locks between clients',
+    );
+  } finally {
+    lockA.release();
+    lockB.release();
+  }
+
   console.log('PHASE: LISTEN/NOTIFY round-trip');
   const listener = new pg.Client({
     host: '127.0.0.1',
