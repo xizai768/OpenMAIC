@@ -64,6 +64,15 @@ process.env.OWNER_SINGLE_USER_ID = 'android-local';
 process.env.PORT = '3000';
 process.env.HOSTNAME = '127.0.0.1';
 
+// Initialize the exact persistence provider used by application routes before
+// Next starts. This exercises the real pg.Pool -> PGlite Socket path and makes
+// first-launch schema setup part of the Android startup gate.
+const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
+const persistence = await getServerPersistenceProvider(process.env.DATABASE_URL);
+if (!persistence.runtimeStore || !persistence.assetStore) {
+  throw new Error('OpenMAIC persistence provider did not initialize its runtime and asset stores.');
+}
+
 const runtime = await startRuntime({ workers: false, localClients: 'optional' });
 process.env.OPENMAIC_RUNTIME_URL = runtime.url;
 
