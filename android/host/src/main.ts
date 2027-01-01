@@ -12,8 +12,13 @@ function show(label: string, value?: unknown) {
 await Nodejs.addListener('message', (event) => {
   if (event.eventName === 'openmaic-node-status') {
     const payload = event.args?.[0] as Record<string, unknown> | undefined;
-    if (payload?.state === 'ready') {
-      show('内嵌 Node.js 已启动，Loopback HTTP 服务正常。', payload);
+    if (payload?.state === 'web-ready' && typeof payload.url === 'string') {
+      show('OpenMAIC 服务已就绪，正在打开应用…', payload);
+      if (payload.url === 'http://127.0.0.1:3000') window.location.replace(payload.url);
+    } else if (payload?.state === 'error') {
+      show('OpenMAIC 启动失败。', payload);
+    } else if (payload?.state === 'runtime-ready') {
+      show('本地数据库和 OpenMAIC Runtime 已就绪，正在启动网页服务…', payload);
     } else if (payload?.state === 'error') {
       show('Node.js 启动失败。', payload);
     } else {
