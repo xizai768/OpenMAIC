@@ -142,7 +142,7 @@ This remains a design target, not a completed implementation. In particular, Nex
 
 ### Current next gate
 
-The first CI run on the repaired test passed: `pg.Pool(max: 1)`, parameter binding, transaction commit/rollback and filesystem persistence all worked. A second CI run now tests four concurrent pool clients and interleaved transactions. The next database gate is to build/import the actual `@openmaic/storage` workspace package and run its real schema migrations against PGlite, followed by the application-level bootstrap functions. Keep the PGlite version mismatch explicit: a green isolated test does not yet validate the upstream `0.3.16` line or the complete OpenMAIC schema bootstrap. Do not build the Android UI shell around an unproven database.
+The original isolated spike passed, then the test was corrected to use the exact upstream PGlite `0.3.16` plus Socket `0.0.22` pair. CI run #17 passed the wire-protocol, transaction, advisory-lock and filesystem-restart tests on that pair; it also passed all 26 real application migration sets and the full `getServerPersistenceProvider()` bootstrap. The socket multiplexer serializes transaction scopes over PGlite's single backend session: the five-client test proves concurrent callers queue and complete without transaction statement interleaving, not true parallel PostgreSQL sessions. This is an explicit throughput/concurrency constraint. The remaining database risk is whether any live worker/request flow waits on a second database connection while holding an open transaction; such a dependency could stall behind the single-session queue and must be tested in real application flows.
 
 ## Primary technical references
 
@@ -156,7 +156,7 @@ The first CI run on the repaired test passed: `pg.Pool(max: 1)`, parameter bindi
 The database CI gate has advanced beyond the isolated wire-protocol spike:
 
 - GitHub Actions run #13 completed successfully.
-- The socket-backed `pg.Pool` test passed with five pool connections, four deliberately interleaved independent transactions, advisory locks, parameter binding, commit/rollback, and filesystem persistence after closing and reopening PGlite.
+- The socket-backed `pg.Pool` test passed with five pool connections, four concurrent client transactions queued and serialized by PGlite's single-session backend, advisory locks, parameter binding, commit/rollback, and filesystem persistence after closing and reopening PGlite.
 - The application schema test passed: every migration set in `APP_SCHEMA_STORES` was applied to a fresh PGlite database, verified, then run a second time with no further migrations. The ledger count matched the complete registered migration inventory (26 stores).
 - Boundary: this invokes the real migration definitions through the project's migration/bootstrap-lock layer. It does not yet prove every application store's higher-level bootstrap, backfill, and provider initialization.
 
@@ -216,3 +216,10 @@ Added `.github/workflows/android-host-smoke.yml`. It installs the host dependenc
 5. Exercise courses, sessions, generation, files, exports, and app force-stop/restart persistence before calling the APK usable.
 
 No full OpenMAIC APK has been delivered yet. The current artifacts are source code and CI tests; the Android smoke APK is being built to validate the host layer only.
+
+
+## Database compatibility clarification — exact upstream version and serialization
+
+CI run #17 passed after the isolated socket spike was pinned to PGlite `0.3.16` and PGlite Socket `0.0.22`, matching the upstream PGlite version line. The test logs show the four client transaction bodies completing one after another. PGlite is a single-backend-session database; the socket multiplexer preserves transaction affinity by queueing other clients while one transaction is open. Therefore the result establishes safe serialized use for the tested transaction pattern, not concurrent independent PostgreSQL sessions or linear scaling with pool size.
+
+The next correctness test must look for cross-connection waits inside an open transaction in real OpenMAIC request and worker paths. A transaction that holds the sole PGlite session while awaiting another query from a second pooled client could deadlock. The provider bootstrap test passing does not cover every long-lived worker or generation flow. Keep the pool and socket connection counts bounded, add transaction-acquire/query timeouts where possible, and test course creation, generation, uploads and exports before declaring the database ready for release.
