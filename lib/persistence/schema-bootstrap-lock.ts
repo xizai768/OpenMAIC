@@ -1,5 +1,6 @@
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { withSessionAdvisoryLock } from '@openmaic/storage/pg-migrations';
+import { withProcessLock } from '@openmaic/storage/server/process-lock';
 import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 
 /**
@@ -41,6 +42,16 @@ export async function withSchemaBootstrapLock<T>(
   body: (queryable: Queryable) => Promise<T>,
   options: { lockTimeoutMs?: number } = {},
 ): Promise<T> {
+  if (process.env.OPENMAIC_ANDROID_HOST === '1') {
+    // The embedded PGlite socket multiplexes virtual clients onto one backend
+    // session; use a shared process lock instead of PostgreSQL session locks.
+    return await withProcessLock(
+      'schema-bootstrap',
+      () => body(pool as unknown as Queryable),
+      { timeoutMs: options.lockTimeoutMs },
+    );
+  }
+
   const client = await pool.connect();
   try {
     // Bounded: a holder that never finishes fails this start with an error
