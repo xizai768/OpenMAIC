@@ -53,9 +53,13 @@ If any required SQL feature or concurrency behavior fails, the database strategy
 
 ## Native dependency audit: release blocker
 
-The upstream application depends on native packages, including `sharp` and `@napi-rs/canvas`. The Capacitor Node runtime requires Android prebuilds for native addons. Each native dependency must be checked for arm64 Android support and loaded successfully on a physical device. A package that only ships Linux/macOS/Windows binaries is a hard blocker until replaced or isolated behind a supported implementation.
+The dependency audit found a mixed picture:
 
-The Android spike must also check any other runtime-only native modules discovered by the production dependency graph. A successful TypeScript build on a desktop is not evidence that these modules load on Android.
+- `@napi-rs/canvas` has an Android arm64 platform package published. However, the upstream lockfile resolves an older `@napi-rs/canvas` release than the latest Android binary package surfaced in the registry, so the exact matching binary/version pair still needs verification.
+- `sharp`'s official prebuilt platform list does not include Android. A separately published `@img/sharp-wasm32` fallback has been discussed as a workaround, but it must be checked against the exact upstream sharp release and exercised through OpenMAIC's image-processing paths before relying on it.
+- The Capacitor Node runtime requires Android prebuilds for native addons. A package that only ships Linux/macOS/Windows binaries is a blocker until replaced, provided a compatible Android binary, or isolated behind a supported implementation.
+
+The Android spike must audit every runtime-loaded native module, including transitive dependencies. A successful TypeScript build on a desktop is not evidence that these modules load on Android.
 
 ## Milestones and acceptance tests
 
