@@ -11,7 +11,9 @@
   "dependencies": {
     "@capacitor/android": "9.2.1",
     "@capacitor/core": "9.2.1",
-    "@capawesome/capacitor-nodejs": "0.4.0"
+    "@capawesome/capacitor-nodejs": "0.4.0",
+    "@electric-sql/pglite": "0.3.16",
+    "@electric-sql/pglite-socket": "0.0.22"
   },
   "devDependencies": {
     "@capacitor/cli": "9.2.1",
