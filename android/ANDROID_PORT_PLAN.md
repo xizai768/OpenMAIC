@@ -118,17 +118,18 @@ The selected first implementation path is **PGlite embedded in the Node process 
 
 The Android database will use PGlite's Node filesystem backend, with its data directory placed under the native bridge's private `app.datadir()`. It must never use the packaged app directory or an in-memory database. The socket will bind only to `127.0.0.1`, use a non-default local port, and disable SSL because PGlite Socket does not implement SSL. The app itself remains the only process that owns the database.
 
-The existing persistence seam accepts a `PersistencePoolFactory`, so the adapter can keep the upstream `pg` query/transaction API. This does **not** prove compatibility: the pool size, prepared statements, migration lock behavior, LISTEN/NOTIFY, advisory locks, concurrent transactions and long-running jobs still need to be tested. The initial smoke test deliberately starts with `pg.Pool(max: 1)` to match PGlite's single underlying connection. If the real app needs multiple independent database sessions, we must test the socket multiplexer before raising the pool limit.
+The existing persistence seam accepts a `PersistencePoolFactory`, so the adapter can keep the upstream `pg` query/transaction API. This does **not** prove compatibility: the pool size, prepared statements, migration lock behavior, LISTEN/NOTIFY, advisory locks, concurrent transactions and long-running jobs still need to be tested. The first smoke test used `pg.Pool(max: 1)` and passed. A follow-up test now raises the pool to four clients and deliberately interleaves independent transactions. That is a targeted check of the socket multiplexer, not proof that every PostgreSQL concurrency pattern used by the full app is supported.
 
 ### CI spike added
 
-An isolated Node 24 test package now lives at `android/spikes/pglite-pg-compat/`. It pins the upstream PGlite development version (0.3.16), PGlite Socket (0.3.5) and pg (8.16.3), and checks:
+An isolated Node 24 test package now lives at `android/spikes/pglite-pg-compat/`. It pins PGlite `0.6.4`, PGlite Socket `0.3.5` and `pg` `8.16.3`. Important version caveat: the upstream project currently declares PGlite `^0.3.16`; the passing spike uses `0.6.4` because the selected Socket release requires the newer PGlite line. Therefore this proves the wire-protocol path with the test package's versions, not compatibility with the upstream PGlite version. The project does not currently use PGlite in production; it is an upstream development dependency.
 
 - PostgreSQL wire-protocol connection through a real `pg.Pool`;
 - parameterized statements;
 - transaction commit and rollback;
 - closing and reopening PGlite against the same filesystem data directory;
-- persistence of committed data after database restart.
+- concurrent independent clients using a four-connection `pg.Pool` with interleaved transactions;
+- persistence of committed data and schema after database restart.
 
 The workflow `.github/workflows/android-db-spike.yml` runs this test on pushes to this branch and can also be run manually in GitHub Actions. The test is intentionally isolated from the main workspace so it does not mutate the upstream lockfile or disturb the desktop build.
 
@@ -140,7 +141,7 @@ This remains a design target, not a completed implementation. In particular, Nex
 
 ### Current next gate
 
-Wait for the isolated CI spike result. If it passes, extend it to import the actual OpenMAIC storage packages and run their migrations and bootstrap against PGlite. If it fails, inspect the failing protocol feature and decide whether a lower-level `PGLiteSocketHandler` adapter or a different database architecture is required. Do not build the Android UI shell around an unproven database.
+The first CI run on the repaired test passed: `pg.Pool(max: 1)`, parameter binding, transaction commit/rollback and filesystem persistence all worked. A second CI run now tests four concurrent pool clients and interleaved transactions. The next database gate is to build/import the actual `@openmaic/storage` workspace package and run its real schema migrations against PGlite, followed by the application-level bootstrap functions. Keep the PGlite version mismatch explicit: a green isolated test does not yet validate the upstream `0.3.16` line or the complete OpenMAIC schema bootstrap. Do not build the Android UI shell around an unproven database.
 
 ## Primary technical references
 
