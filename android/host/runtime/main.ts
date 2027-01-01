@@ -68,7 +68,7 @@ const databaseServer = new PGLiteSocketServer({
   db: database,
   host: '127.0.0.1',
   port: databasePort,
-  maxConnections: 10,
+  maxConnections: 32,
 });
 await databaseServer.start();
 const webPort = await reserveLoopbackPort();
