@@ -3,60 +3,83 @@
 const http = require('node:http');
 const { app, channel } = require('bridge');
 
-const HOST = '127.0.0.1';
-const PORT = 43173;
-let server;
-
-let currentState = 'starting';
-let lastError;
+const WEB_HOST = '127.0.0.1';
+const WEB_PORT = 3000;
+let status = { state: 'starting', node: process.version };
 
 function report(state, extra = {}) {
-  currentState = state;
-  channel.post('openmaic-node-status', {
-    state,
-    node: process.version,
-    ...(lastError ? { error: lastError } : {}),
-    ...extra,
-  });
+  status = { state, node: process.version, ...extra };
+  channel.post('openmaic-node-status', status);
 }
 
 channel.on('openmaic-get-status', () => {
-  report(currentState, currentState === 'ready'
-    ? { host: HOST, port: PORT, healthPath: '/health' }
-    : {});
-});
-
-report('starting');
-
-server = http.createServer((request, response) => {
-  if (request.url === '/health') {
-    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-    response.end(JSON.stringify({ ok: true, service: 'openmaic-android-node-host' }));
-    return;
-  }
-  response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-  response.end('Not found');
-});
-
-server.on('error', (error) => {
-  lastError = { message: error.message, code: error.code };
-  report('error', lastError);
-});
-
-server.listen(PORT, HOST, () => {
-  report('ready', {
-    host: HOST,
-    port: PORT,
-    healthPath: '/health',
-    persistentDataDirectoryAvailable: typeof app.datadir() === 'string',
-  });
+  channel.post('openmaic-node-status', status);
 });
 
 app.on('pause', (pauseLock) => {
-  // Release the native lifecycle lock; keep the single Node runtime alive.
+  // The embedded runtime cannot be stopped or restarted; release the native
+  // lifecycle lock and leave the local services alive across Activity changes.
   pauseLock.release();
 });
 
-app.on('resume', () => {
-  // The server remains owned by the process across Activity recreation.
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function probeWebServer() {
+  return new Promise((resolve, reject) => {
+    const request = http.get(
+      { host: WEB_HOST, port: WEB_PORT, path: '/', timeout: 1500 },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode || 500);
+      },
+    );
+    request.on('timeout', () => request.destroy(new Error('Web server probe timed out')));
+    request.on('error', reject);
+  });
+}
+
+async function waitForWebServer() {
+  let lastError;
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    try {
+      const statusCode = await probeWebServer();
+      if (statusCode >= 200 && statusCode < 400) return;
+      lastError = new Error('Next.js returned HTTP ' + statusCode);
+    } catch (error) {
+      lastError = error;
+    }
+    await delay(500);
+  }
+  throw new Error('Next.js did not become ready: ' + String(lastError));
+}
+
+async function startOpenMAIC() {
+  process.env.OPENMAIC_ANDROID_DATA_DIR = app.datadir();
+  process.env.NODE_ENV = 'production';
+  process.env.NEXT_TELEMETRY_DISABLED = '1';
+
+  report('starting-runtime');
+  await import('./runtime/main.mjs');
+  report('runtime-ready', {
+    runtimeUrl: process.env.OPENMAIC_RUNTIME_URL,
+    database: 'PGlite persistent storage',
+  });
+
+  // This is the generated Next.js standalone server. It starts in this same
+  // embedded Node process; no child_process or external server is used.
+  require('./server.js');
+  report('starting-web-server');
+  await waitForWebServer();
+
+  report('web-ready', { url: 'http://127.0.0.1:3000' });
+}
+
+startOpenMAIC().catch((error) => {
+  console.error('[android-host] OpenMAIC startup failed', error);
+  report('error', {
+    message: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : undefined,
+  });
 });
