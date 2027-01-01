@@ -60,6 +60,7 @@ const nextConfig: NextConfig = {
       // "libvips-cpp.so.8.18.6: No such file or directory" on self-hosted
       // Docker deployments. Force-include every sharp-libvips native lib dir.
       'node_modules/.pnpm/@img+sharp-libvips-*/node_modules/@img/sharp-libvips-*/lib/**',
+      ...(process.env.OPENMAIC_ANDROID_HOST === '1' ? ['lib/**/*.mjs'] : []),
     ],
   },
   typescript: {
