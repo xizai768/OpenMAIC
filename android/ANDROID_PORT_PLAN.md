@@ -1,58 +1,83 @@
 # Android port feasibility and implementation plan
 
-Status: investigation in progress. This document records verified constraints; it does not claim that an Android APK is ready.
+Status: architecture investigation. No APK has been built or validated. This plan is deliberately explicit about the blockers rather than promising full parity prematurely.
 
 ## Target
 
-Deliver an installable Android APK that runs OpenMAIC on-device without requiring the user to deploy a server. The app must let the user configure their own model provider and API key. The upstream repository remains untouched; all work is isolated to this fork and the `android/experimental-port` branch.
+Deliver an installable Android APK that runs OpenMAIC locally, without asking the user to deploy a server or type Termux commands. The user supplies their own model provider and API key. All work stays on this fork and the `android/experimental-port` branch; the upstream repository is not modified.
 
-## Verified upstream constraints
+## Confirmed upstream architecture
 
-- The current project requires Node.js >=24 and pnpm 10.28.0.
-- The production application is not a static website. It is a Next.js server plus a separate OpenMAIC Runtime process.
-- The standard launcher starts the Runtime and web server as two processes and coordinates their lifetime.
-- The Runtime starts background workers and exposes HTTP/SSE endpoints consumed by the Next.js server.
-- The default local database is PostgreSQL 16. The optional native PostgreSQL binaries shipped upstream cover macOS, Linux and Windows, but not Android.
-- The Runtime and web server share a PostgreSQL database through the normal `pg` client.
+- Current upstream requires Node.js >=24 and pnpm 10.28.0.
+- It is a server application, not a static-exportable website: Next.js serves the UI while a separate OpenMAIC Runtime provides application capabilities over HTTP and SSE.
+- The normal launcher starts Runtime and Next.js as separate processes and coordinates their shutdown.
+- The Runtime starts background workers and uses the standard `pg` PostgreSQL client.
+- The local database path provisions PostgreSQL 16 binaries for macOS, Linux and Windows. There is no Android binary in the published platform list.
+- The launcher/supervisor path relies on `child_process` and native PostgreSQL executables, so it cannot be used unchanged inside the mobile Node runtime.
 
-## Android runtime direction
+## Candidate Android host
 
-The first candidate is Capacitor with an embedded Node.js 24 runtime. The Capawesome Capacitor Node.js plugin currently documents a Node.js 24-based mobile runtime and Android support. This is preferable to the older upstream nodejs-mobile release line.
+The leading candidate is Capacitor plus `@capawesome/capacitor-nodejs`. Its current documentation says it embeds Node.js 24.5.0, supports Android, and can run a Node project packaged under the Capacitor web directory. It also documents important restrictions:
 
-Important mobile limitation: the embedded Node.js runtime does not support `child_process`, and it can only be started once per app launch. Therefore, invoking the existing launcher unchanged is not viable.
+- Node.js can be started only once per app launch.
+- `child_process` is unavailable.
+- Native addons need Android prebuilds for the target ABI.
+- The project data directory must be obtained from the plugin's `bridge` module; packaged project files are not a safe place for persistent user data.
 
-The Android host must instead run a single Node.js process that:
-1. Initializes the on-device database.
-2. Starts OpenMAIC Runtime in-process.
-3. Starts the Next.js request handler in the same process (without the CLI launcher or child processes).
-4. Exposes the local HTTP origin to the Android WebView.
-5. Handles app pause/resume and orderly shutdown without terminating the embedded Node.js engine.
+This means Android must use a dedicated single-process host, not `launcher/start.mjs` or `launcher/supervisor.ts`.
 
-## Database investigation
+### Proposed startup sequence
 
-PGlite is already present as a development dependency upstream. PGlite Socket implements the PostgreSQL wire protocol and can expose a PGlite database to ordinary PostgreSQL clients. It is a candidate for replacing the native PostgreSQL server on Android.
+1. Android launches the embedded Node runtime once.
+2. The host obtains a private persistent data directory from the native bridge.
+3. It initializes an embedded database and waits for readiness.
+4. It starts OpenMAIC Runtime in-process, using the existing `startRuntime()` entry point rather than the process launcher.
+5. It starts Next.js in-process and routes requests through a local HTTP server.
+6. The Capacitor WebView opens the local origin; the native layer coordinates app foreground/background and graceful service shutdown.
 
-This is not yet proven compatible with OpenMAIC's production workload. PGlite is fundamentally single-connection and its socket multiplexer explicitly does not guarantee every PostgreSQL usage pattern. Runtime migrations, concurrent workers, transaction behavior, extensions and long-running jobs must be tested before this can be considered supported.
+Next.js documents programmatic startup via a custom server. However, its documentation explicitly says custom servers cannot be combined with `output: 'standalone'`. The Android build therefore needs a deliberate Next build configuration for this host rather than reusing the Docker standalone output blindly.
 
-## Build and validation milestones
+## Database candidate: PGlite Socket
 
-1. **Native runtime smoke test:** build a minimal Android app embedding Node.js 24 and verify that it can serve a loopback HTTP endpoint on a physical Android device.
-2. **Single-process host:** start PGlite, Runtime and Next.js in one process; verify health endpoints and app lifecycle behavior.
-3. **Persistence and workload tests:** verify migrations, course CRUD, model settings, generation jobs, SSE streams, uploads and exports with on-device storage.
-4. **Provider configuration:** expose a mobile-friendly settings flow and store secrets using Android secure storage; never bake a user's API key into the APK.
-5. **APK packaging:** build arm64-v8a first, then add other ABIs if practical; run install and smoke tests on Android.
-6. **Release:** publish the verified APK as a GitHub Actions artifact and attach it to a release only after the end-to-end checks pass.
+PGlite is already present in the upstream development dependency tree. PGlite Socket implements the PostgreSQL wire protocol using Node's `net` module, which could allow the existing `pg` client to connect without rewriting every database call.
 
-## Non-goals for the first APK
+This remains an experiment, not an approved replacement. PGlite uses one underlying connection and multiplexes clients; its own documentation warns that not every PostgreSQL usage pattern is guaranteed to work. We must test:
+
+- all startup migrations and schema features;
+- transactions and concurrent requests from Runtime workers;
+- connection pooling behavior and long-running generation jobs;
+- extensions and SQL features used by the project;
+- persistence across Android process death and app upgrades.
+
+If any required SQL feature or concurrency behavior fails, the database strategy must change before proceeding.
+
+## Native dependency audit: release blocker
+
+The upstream application depends on native packages, including `sharp` and `@napi-rs/canvas`. The Capacitor Node runtime requires Android prebuilds for native addons. Each native dependency must be checked for arm64 Android support and loaded successfully on a physical device. A package that only ships Linux/macOS/Windows binaries is a hard blocker until replaced or isolated behind a supported implementation.
+
+The Android spike must also check any other runtime-only native modules discovered by the production dependency graph. A successful TypeScript build on a desktop is not evidence that these modules load on Android.
+
+## Milestones and acceptance tests
+
+1. **Embedded runtime smoke test:** build a minimal Capacitor Android app with the Node plugin; verify Node 24.5.0 starts once and serves a loopback HTTP response on a physical arm64 device.
+2. **Native module audit:** resolve every server-side native addon for Android arm64; test actual imports at runtime.
+3. **Database spike:** start PGlite Socket and connect to it with the exact upstream `pg` version; run migration and concurrency tests.
+4. **Single-process host:** start Runtime and Next.js without child processes; verify health/capability endpoints and SSE.
+5. **Core product tests:** course create/edit/read, provider settings, generation, file uploads, exports, persistence after force-stop and app restart.
+6. **Security and UX:** store user API keys in Android secure storage; never bake keys into the APK; provide clear first-run setup and startup/error states.
+7. **APK release:** build arm64-v8a first, install and smoke-test on Android, then publish the verified APK as a GitHub Actions artifact. No release artifact is called complete until these checks pass.
+
+## Explicit non-goals
 
 - No external server requirement.
+- No Termux setup or command-line steps for the user.
 - No hard-coded provider credentials.
-- No changes pushed to the upstream THU-MAIC repository.
-- No claim of full feature parity until the corresponding mobile tests pass.
+- No changes to the upstream THU-MAIC repository.
+- No claim of full feature parity until mobile tests pass.
 
 ## Current status
 
-- Fork access confirmed.
-- Dedicated branch created.
-- Architecture constraints identified.
-- No APK has been built or validated yet.
+- Fork and write access confirmed.
+- Dedicated branch: `android/experimental-port`.
+- Architecture investigation documented.
+- No Android host, APK, or validated mobile build exists yet.
