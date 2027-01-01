@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  publicDir: 'public',
+  publicDir: false,
   css: {
     // Keep this isolated host from inheriting the monorepo's Tailwind PostCSS config.
     postcss: { plugins: [] },
