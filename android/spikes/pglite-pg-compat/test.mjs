@@ -43,7 +43,7 @@ function createPool(max) {
 
 try {
   await startDatabase();
-  pool = createPool(1);
+  pool = createPool(4);
 
   const version = await pool.query('select version() as version');
   assert.match(version.rows[0].version, /PostgreSQL/i);
@@ -70,8 +70,6 @@ try {
   // The storage layer checks out independent clients for concurrent transactions.
   // Use a pool > 1 and deliberately interleave transaction bodies to detect
   // accidental transaction sharing or cross-client visibility.
-  await pool.end();
-  pool = createPool(4);
   console.log('PHASE: create concurrent table');
   pool.on('error', (error) => console.error('POOL ERROR:', error));
   await pool.query('create table concurrent_spike (id integer primary key, marker text not null)');
@@ -111,7 +109,7 @@ try {
   console.log('PHASE: restart persistent database');
   await stopDatabase();
   await startDatabase();
-  pool = createPool(1);
+  pool = createPool(4);
   assert.deepEqual(
     (await pool.query('select id, value from android_spike')).rows,
     [{ id: 1, value: 'updated' }],
