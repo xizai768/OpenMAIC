@@ -6,6 +6,7 @@ on:
       - android/experimental-port
     paths:
       - "android/spikes/pglite-pg-compat/**"
+      - "tests/persistence/android-pglite-schema.test.ts"
       - ".github/workflows/android-db-spike.yml"
   workflow_dispatch:
 
@@ -15,17 +16,21 @@ permissions:
 jobs:
   pglite-pg-compat:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: android/spikes/pglite-pg-compat/package.json
-      - name: Install isolated spike dependencies
-        working-directory: android/spikes/pglite-pg-compat
-        run: npm install --no-audit --no-fund
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - name: Install repository dependencies
+        run: pnpm install --frozen-lockfile
       - name: Test pg Pool compatibility and persistence
         working-directory: android/spikes/pglite-pg-compat
-        run: npm test
+        run: npm install --no-audit --no-fund && npm test
+      - name: Test every real OpenMAIC application schema on PGlite
+        run: pnpm exec vitest run tests/persistence/android-pglite-schema.test.ts
