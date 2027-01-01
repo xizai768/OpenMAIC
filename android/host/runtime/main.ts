@@ -60,7 +60,6 @@ async function reserveLoopbackPort(): Promise<number> {
 
 const instanceSecret = await persistentInstanceSecret();
 const databasePort = await reserveLoopbackPort();
-const webPort = await reserveLoopbackPort();
 const databaseDirectory = path.join(dataRoot, 'openmaic-database');
 const database = await PGlite.create(databaseDirectory);
 await database.waitReady;
@@ -72,6 +71,7 @@ const databaseServer = new PGLiteSocketServer({
   maxConnections: 10,
 });
 await databaseServer.start();
+const webPort = await reserveLoopbackPort();
 
 const hostState: {
   database: PGlite;
