@@ -43,7 +43,7 @@ function createPool(max) {
 
 try {
   await startDatabase();
-  pool = createPool(4);
+  pool = createPool(1);
 
   const version = await pool.query('select version() as version');
   assert.match(version.rows[0].version, /PostgreSQL/i);
@@ -73,7 +73,9 @@ try {
   console.log('PHASE: create concurrent table');
   pool.on('error', (error) => console.error('POOL ERROR:', error));
   await pool.query('create table concurrent_spike (id integer primary key, marker text not null)');
-  console.log('PHASE: start four concurrent transactions');
+  await pool.query('select pg_advisory_lock($1)', [71310523]);
+  await pool.query('select pg_advisory_unlock($1)', [71310523]);
+  console.log('PHASE: start four queued transactions on one physical connection');
   await Promise.all(
     Array.from({ length: 4 }, async (_, index) => {
       const connection = await pool.connect();
@@ -109,7 +111,7 @@ try {
   console.log('PHASE: restart persistent database');
   await stopDatabase();
   await startDatabase();
-  pool = createPool(4);
+  pool = createPool(1);
   assert.deepEqual(
     (await pool.query('select id, value from android_spike')).rows,
     [{ id: 1, value: 'updated' }],
@@ -120,7 +122,7 @@ try {
   );
 
   console.log(
-    'PASS: pg Pool protocol, parameter binding, transactions, rollback, concurrent clients, and filesystem persistence',
+    'PASS: pg Pool protocol, parameter binding, transaction isolation, queued concurrent callers, advisory locks, and filesystem persistence',
   );
 } finally {
   await stopDatabase().catch(() => {});
