@@ -32,13 +32,14 @@ describe('shared process locks', () => {
     let releaseB!: () => void;
     const gateA = new Promise<void>((resolve) => (releaseA = resolve));
     const gateB = new Promise<void>((resolve) => (releaseB = resolve));
-    const parallel = await Promise.all([
+    const parallel = [
       withProcessLock('test:parallel:a', async () => gateA),
       withProcessLock('test:parallel:b', async () => gateB),
-    ]);
+    ];
+    await delay(0);
     releaseA();
     releaseB();
-    expect(parallel).toHaveLength(2);
+    await expect(Promise.all(parallel)).resolves.toHaveLength(2);
   });
 
   it('supports re-entrant acquisition in the same async context', async () => {
