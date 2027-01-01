@@ -44,6 +44,16 @@ const databaseServer = new PGLiteSocketServer({
 });
 await databaseServer.start();
 
+const hostState: {
+  database: PGlite;
+  databaseServer: PGLiteSocketServer;
+  runtime?: Awaited<ReturnType<typeof startRuntime>>;
+  persistence?: Awaited<ReturnType<typeof getServerPersistenceProvider>>;
+  dataRoot: string;
+} = { database, databaseServer, dataRoot };
+(globalThis as typeof globalThis & { __OPENMAIC_ANDROID_HOST__?: typeof hostState })
+  .__OPENMAIC_ANDROID_HOST__ = hostState;
+
 const serviceKey = randomBytes(32).toString('hex');
 const connectionFile = path.join(dataRoot, 'runtime', 'connection.json');
 await mkdir(path.dirname(connectionFile), { recursive: true });
@@ -68,23 +78,15 @@ process.env.HOSTNAME = '127.0.0.1';
 // Next starts. This exercises the real pg.Pool -> PGlite Socket path and makes
 // first-launch schema setup part of the Android startup gate.
 const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
-const persistence = await getServerPersistenceProvider(process.env.DATABASE_URL);
+const persistence = await getServerPersistenceProvider(process.env.DATABASE_URL!);
 if (!persistence.runtimeStore || !persistence.assetStore) {
   throw new Error('OpenMAIC persistence provider did not initialize its runtime and asset stores.');
 }
 
+hostState.persistence = persistence;
 const runtime = await startRuntime({ workers: false, localClients: 'optional' });
+hostState.runtime = runtime;
 process.env.OPENMAIC_RUNTIME_URL = runtime.url;
-
-const hostState = {
-  database,
-  databaseServer,
-  runtime,
-  persistence,
-  dataRoot,
-};
-(globalThis as typeof globalThis & { __OPENMAIC_ANDROID_HOST__?: typeof hostState })
-  .__OPENMAIC_ANDROID_HOST__ = hostState;
 
 console.info('[android-host] PGlite and OpenMAIC Runtime are ready', {
   database: '127.0.0.1:55439',
