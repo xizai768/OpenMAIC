@@ -69,14 +69,16 @@ jobs:
       - name: Assemble debug APK
         working-directory: android/host/android
         run: ./gradlew --no-daemon assembleDebug
-      - name: Re-sign APK and verify Android certificate
+      - name: Align, sign all Android schemes, and verify certificate
         shell: bash
         run: |
           set -euo pipefail
           APK="android/host/android/app/build/outputs/apk/debug/app-debug.apk"
-          KEYSTORE="$RUNNER_TEMP/openmaic-debug.keystore"
+          ALIGNED_APK="$RUNNER_TEMP/app-debug-aligned.apk"
           SIGNED_APK="$RUNNER_TEMP/app-debug-signed.apk"
+          KEYSTORE="$RUNNER_TEMP/openmaic-debug.keystore"
           PASS="openmaic-ci-temporary"
+
           keytool -genkeypair -v \
             -keystore "$KEYSTORE" \
             -storepass "$PASS" \
@@ -84,16 +86,32 @@ jobs:
             -alias openmaic \
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=OpenMAIC Android CI, OU=Build, O=OpenMAIC, C=SG"
+
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$BUILD_TOOLS/zipalign" -f -v 4 "$APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$ALIGNED_APK"
+
+          # Some OEM installers still inspect the legacy JAR/v1 certificate.
+          # Do not rely on apksigner defaults: request v1, v2 and v3 explicitly.
           "$BUILD_TOOLS/apksigner" sign \
             --ks "$KEYSTORE" \
             --ks-key-alias openmaic \
             --ks-pass "pass:$PASS" \
             --key-pass "pass:$PASS" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --v4-signing-enabled false \
             --out "$SIGNED_APK" \
-            "$APK"
+            "$ALIGNED_APK"
+
           mv "$SIGNED_APK" "$APK"
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          VERIFY_OUTPUT="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" 2>&1)"
+          printf '%s\n' "$VERIFY_OUTPUT"
+          grep -Fq "Verified using v1 scheme (JAR signing): true" <<< "$VERIFY_OUTPUT"
+          grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$VERIFY_OUTPUT"
+          grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true" <<< "$VERIFY_OUTPUT"
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$APK"
           test -s "$APK"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -112,5 +130,5 @@ jobs:
           body: |
             Experimental Android embedded build of OpenMAIC.
 
-            Install app-debug.apk on an ARM64 Android device. This is a prerelease and has not yet passed full real-device workflow validation.
+            APK is explicitly signed with Android v1, v2 and v3 schemes and verified before release. This is a prerelease and has not yet passed full real-device workflow validation.
           files: android/host/android/app/build/outputs/apk/debug/app-debug.apk
