@@ -33,6 +33,7 @@ const nextConfig: NextConfig = {
   // Keep Next dev from creating or rewriting repository agent instructions.
   agentRules: false,
   output: 'standalone',
+  ...(process.env.OPENMAIC_ANDROID_HOST === '1' ? { images: { unoptimized: true } } : {}),
   // The browser's OAuth callback carries a single-use code and state in its query.
   logging: { incomingRequests: { ignore: [/^\/(?:auth|oauth\/[^/?]+)\/callback(?:[/?]|$)/] } },
   env: {
