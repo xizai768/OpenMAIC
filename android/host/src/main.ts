@@ -19,8 +19,7 @@ await Nodejs.addListener('message', (event) => {
       show('OpenMAIC 启动失败。', payload);
     } else if (payload?.state === 'runtime-ready') {
       show('本地数据库和 OpenMAIC Runtime 已就绪，正在启动网页服务…', payload);
-    } else if (payload?.state === 'error') {
-      show('Node.js 启动失败。', payload);
+    }
     } else {
       show('正在初始化 Node.js 服务…', payload);
     }
