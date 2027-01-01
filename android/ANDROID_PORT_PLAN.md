@@ -111,6 +111,37 @@ The best next experiment is now narrower and more concrete than a broad port:
 
 This audit improves confidence in the database adapter seam, but it does **not** yet establish that PGlite is compatible or that the full app can run on Android. No Android host or APK is claimed at this stage.
 
+
+## Implementation decision: isolate the database adapter before the Android host
+
+The selected first implementation path is **PGlite embedded in the Node process + PGlite Socket on loopback + the existing `pg.Pool` client**. This is preferable to replacing the persistence layer with SQLite: the app currently depends on PostgreSQL semantics across many independently versioned storage packages and application migrations, so a SQLite rewrite would be a much larger compatibility and data-migration project.
+
+The Android database will use PGlite's Node filesystem backend, with its data directory placed under the native bridge's private `app.datadir()`. It must never use the packaged app directory or an in-memory database. The socket will bind only to `127.0.0.1`, use a non-default local port, and disable SSL because PGlite Socket does not implement SSL. The app itself remains the only process that owns the database.
+
+The existing persistence seam accepts a `PersistencePoolFactory`, so the adapter can keep the upstream `pg` query/transaction API. This does **not** prove compatibility: the pool size, prepared statements, migration lock behavior, LISTEN/NOTIFY, advisory locks, concurrent transactions and long-running jobs still need to be tested. The initial smoke test deliberately starts with `pg.Pool(max: 1)` to match PGlite's single underlying connection. If the real app needs multiple independent database sessions, we must test the socket multiplexer before raising the pool limit.
+
+### CI spike added
+
+An isolated Node 24 test package now lives at `android/spikes/pglite-pg-compat/`. It pins the upstream PGlite development version (0.3.16), PGlite Socket (0.3.5) and pg (8.16.3), and checks:
+
+- PostgreSQL wire-protocol connection through a real `pg.Pool`;
+- parameterized statements;
+- transaction commit and rollback;
+- closing and reopening PGlite against the same filesystem data directory;
+- persistence of committed data after database restart.
+
+The workflow `.github/workflows/android-db-spike.yml` runs this test on pushes to this branch and can also be run manually in GitHub Actions. The test is intentionally isolated from the main workspace so it does not mutate the upstream lockfile or disturb the desktop build.
+
+### Runtime lifecycle decision
+
+The mobile host should start one embedded Node runtime and then, in order: initialize the PGlite data directory; start the loopback PostgreSQL socket; export a mobile-specific `DATABASE_URL`; run the existing Next instrumentation once; start the Runtime with `workers: false` to avoid duplicate worker ownership; and start Next programmatically in the same process. The host must own one coordinated shutdown path that drains HTTP/SSE requests and workers before stopping the socket and closing PGlite.
+
+This remains a design target, not a completed implementation. In particular, Next instrumentation and Runtime both install process-level shutdown behavior, so the host needs an explicit idempotent shutdown coordinator and must not let the embedded process call `process.exit()`.
+
+### Current next gate
+
+Wait for the isolated CI spike result. If it passes, extend it to import the actual OpenMAIC storage packages and run their migrations and bootstrap against PGlite. If it fails, inspect the failing protocol feature and decide whether a lower-level `PGLiteSocketHandler` adapter or a different database architecture is required. Do not build the Android UI shell around an unproven database.
+
 ## Primary technical references
 
 - [Capawesome Capacitor Node.js plugin](https://github.com/capawesome-team/capacitor-plugins/tree/main/packages/nodejs): Node.js 24.5.0; Android support; one runtime instance per app launch; no `child_process`; native addons require Android prebuilds; persistent data belongs in `app.datadir()`.
