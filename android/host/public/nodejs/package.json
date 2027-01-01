@@ -1,0 +1,6 @@
+{
+  "name": "openmaic-android-node-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.js"
+}
