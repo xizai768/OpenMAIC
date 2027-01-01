@@ -83,5 +83,13 @@ The Android spike must audit every runtime-loaded native module, including trans
 
 - Fork and write access confirmed.
 - Dedicated branch: `android/experimental-port`.
-- Architecture investigation documented.
+- Architecture investigation documented and refined against the current plugin/PGlite documentation.
+- Confirmed that the Runtime has an in-process `startRuntime()` entry point (`runtime/main.ts` delegates to `runtime/start`), which is the most promising integration seam; the normal launcher remains unsuitable because it manages child processes.
+- Still unverified: direct import and lifecycle behavior of `startRuntime()` inside the embedded mobile runtime; Next.js custom-server compatibility with this project's runtime integrations; PGlite migration/concurrency compatibility; Android support for all native/transitive dependencies.
 - No Android host, APK, or validated mobile build exists yet.
+
+## Primary technical references
+
+- [Capawesome Capacitor Node.js plugin](https://github.com/capawesome-team/capacitor-plugins/tree/main/packages/nodejs): Node.js 24.5.0; Android support; one runtime instance per app launch; no `child_process`; native addons require Android prebuilds; persistent data belongs in `app.datadir()`.
+- [PGlite Socket documentation](https://pglite.dev/docs/pglite-socket): PostgreSQL wire-protocol server over Node `net`; concurrent clients are multiplexed over one underlying connection and not all PostgreSQL use cases are guaranteed.
+- [Next.js custom server documentation](https://nextjs.org/docs/app/guides/custom-server): programmatic Next.js server startup is supported, but custom servers cannot be combined with `output: 'standalone'`.
