@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { EXTERNAL_PACKAGES } from '../../../scripts/build-runtime.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const standalone = path.join(root, '.next', 'standalone');
@@ -25,11 +26,30 @@ await cp(path.join(root, 'public'), path.join(nodeProject, 'public'), {
 });
 await cp(runtimeBundle, path.join(nodeProject, 'runtime'), { recursive: true });
 
+const nodeModules = path.join(nodeProject, 'node_modules');
+await mkdir(nodeModules, { recursive: true });
+
+// esbuild deliberately leaves these Runtime dependencies external. Next's
+// standalone tracer cannot see imports inside the separately-built Runtime
+// bundle, so they must be copied explicitly into the embedded Node project.
+// Keep PGlite on the Android-host versions rather than the root workspace's
+// development versions.
+for (const packageName of EXTERNAL_PACKAGES) {
+  if (packageName.startsWith('@electric-sql/')) continue;
+  const source = path.join(root, 'node_modules', ...packageName.split('/'));
+  const destination = path.join(nodeModules, ...packageName.split('/'));
+  await mkdir(path.dirname(destination), { recursive: true });
+  await cp(source, destination, { recursive: true, dereference: true });
+}
+
+// The host pins Android-compatible PGlite packages separately from the
+// workspace. Copy those exact installed versions after the Runtime externals.
 const nativeDatabasePackages = path.join(root, 'android', 'host', 'node_modules', '@electric-sql');
-await mkdir(path.join(nodeProject, 'node_modules'), { recursive: true });
-await cp(nativeDatabasePackages, path.join(nodeProject, 'node_modules', '@electric-sql'), {
+await cp(nativeDatabasePackages, path.join(nodeModules, '@electric-sql'), {
   recursive: true,
   dereference: true,
 });
 
-console.log('Packaged Next standalone, Runtime bundle, and PGlite dependencies into android/host/public/nodejs');
+console.log(
+  `Packaged Next standalone, Runtime bundle, ${EXTERNAL_PACKAGES.length} external Runtime dependencies, and Android PGlite dependencies into android/host/public/nodejs`,
+);
