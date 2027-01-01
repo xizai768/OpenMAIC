@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-debug-apk:
@@ -76,3 +76,15 @@ jobs:
           path: android/host/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Publish APK as a public GitHub prerelease
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: android-build-${{ github.run_number }}
+          name: OpenMAIC Android build ${{ github.run_number }}
+          prerelease: true
+          target_commitish: ${{ github.sha }}
+          body: |
+            Experimental Android embedded build of OpenMAIC.
+
+            Install app-debug.apk on an ARM64 Android device. This is a prerelease and has not yet passed full real-device workflow validation.
+          files: android/host/android/app/build/outputs/apk/debug/app-debug.apk
