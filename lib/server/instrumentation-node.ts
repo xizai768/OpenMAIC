@@ -14,6 +14,7 @@ const SIGNAL_EXIT_TIMEOUT_MS = 30_000;
 export async function registerNode(
   role: 'next' | 'standalone' = 'next',
   requireWorkers = false,
+  startWorkers = role === 'standalone',
 ): Promise<void> {
   const { warnIfDefaultDatabasePasswordIsPublished } =
     await import('@/lib/server/database-password-warning');
@@ -213,7 +214,7 @@ export async function registerNode(
     return schemaRetirement;
   };
 
-  if (role === 'standalone') {
+  if (startWorkers) {
     await startBackgroundWorkers(
       workers,
       retireOnSchemaRefusal,
