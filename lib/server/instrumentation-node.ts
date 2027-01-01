@@ -165,6 +165,28 @@ export async function registerNode(
           console.error('[instrumentation] Persistence pool shutdown failed', error);
         }
       }
+      if (process.env.OPENMAIC_ANDROID_HOST === '1') {
+        const androidHost = (
+          globalThis as typeof globalThis & {
+            __OPENMAIC_ANDROID_HOST__?: {
+              runtime?: { close(): Promise<void> };
+              databaseServer?: { stop(): Promise<void> };
+              database?: { close(): Promise<void> };
+            };
+          }
+        ).__OPENMAIC_ANDROID_HOST__;
+        try {
+          await androidHost?.runtime?.close();
+        } catch (error) {
+          console.error('[instrumentation] Android Runtime shutdown failed', error);
+        }
+        try {
+          await androidHost?.databaseServer?.stop();
+          await androidHost?.database?.close();
+        } catch (error) {
+          console.error('[instrumentation] Android PGlite shutdown failed', error);
+        }
+      }
     })();
     return shutdownPromise;
   };
