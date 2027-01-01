@@ -88,6 +88,29 @@ The Android spike must audit every runtime-loaded native module, including trans
 - Still unverified: direct import and lifecycle behavior of `startRuntime()` inside the embedded mobile runtime; Next.js custom-server compatibility with this project's runtime integrations; PGlite migration/concurrency compatibility; Android support for all native/transitive dependencies.
 - No Android host, APK, or validated mobile build exists yet.
 
+
+## Deeper source audit: database and Runtime lifecycle
+
+The source-level inspection confirms that the database is a hard dependency, not an optional feature:
+
+- `lib/server/database-requirement.ts` explicitly refuses startup without `DATABASE_URL`; its comments state there is no browser-storage fallback for courses, chat history, learner progress or generated media.
+- `lib/persistence/server-provider.ts` centralizes server persistence behind `getServerPersistenceProvider()`. It creates a normal `pg.Pool`, then provisions a substantial schema set before exposing the runtime, document and asset stores. This is a useful integration seam: it accepts a `PersistencePoolFactory`, so an Android-specific PostgreSQL-wire-compatible pool can potentially be injected without rewriting every store. The current factory contract is typed as `Pool`, however, so a PGlite socket-backed `pg.Pool` still needs a real compatibility test.
+- The bootstrap is not one small migration. It calls schema setup for runtime, documents, stage metadata, owner materials, assets, PBL projects/studies, legacy classroom imports, workspace model config, agents, runtime commands, plan-account sign-ins and owner profiles, all under a schema bootstrap lock.
+- `lib/server/instrumentation-node.ts` performs fatal boot validation, starts schema checks and monitoring, and coordinates shutdown of workers, open request listeners, event-notify resources and the shared database pool.
+- `runtime/start.ts` supports `workers: false`, but that only disables the worker startup inside `startRuntime()`; it does not bypass the broader server instrumentation and database requirements. The ordinary Runtime path also creates a connection file and installs process signal handlers. Those assumptions need an explicit mobile-host adapter rather than being treated as automatically mobile-safe.
+- `lib/server/runtime/workers.ts` starts multiple recurring workers (generation, learning lifecycle, recovery, asset collection, checkpoint collection, imports/exports, material cleanup and optional agent/extraction workers). Their timers, filesystem assumptions, native modules and graceful-stop behavior must be individually validated on Android.
+
+### Consequence for the implementation
+
+The best next experiment is now narrower and more concrete than a broad port:
+
+1. Prove that the exact upstream `pg` version can use PGlite Socket through a normal `pg.Pool` against the full upstream schema bootstrap.
+2. Run the schema setup and boot checks against a fresh persistent PGlite database, then restart it and verify the data and schema survive.
+3. Determine which instrumentation and worker services can safely run in the embedded process, and which require mobile-specific lifecycle handling or must be disabled without removing user-facing functionality.
+4. Only after those pass, implement the Capacitor/Node host and package the Next server.
+
+This audit improves confidence in the database adapter seam, but it does **not** yet establish that PGlite is compatible or that the full app can run on Android. No Android host or APK is claimed at this stage.
+
 ## Primary technical references
 
 - [Capawesome Capacitor Node.js plugin](https://github.com/capawesome-team/capacitor-plugins/tree/main/packages/nodejs): Node.js 24.5.0; Android support; one runtime instance per app launch; no `child_process`; native addons require Android prebuilds; persistent data belongs in `app.datadir()`.
