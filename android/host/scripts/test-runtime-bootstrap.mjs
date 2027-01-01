@@ -52,8 +52,9 @@ try {
 } finally {
   await pool?.end();
   const host = globalThis.__OPENMAIC_ANDROID_HOST__;
-  await host?.runtime.close();
-  await host?.databaseServer.stop();
-  await host?.database.close();
+  await host?.persistence?.pool.end();
+  await host?.runtime?.close();
+  await host?.databaseServer?.stop();
+  await host?.database?.close();
   await rm(dataRoot, { recursive: true, force: true });
 }
