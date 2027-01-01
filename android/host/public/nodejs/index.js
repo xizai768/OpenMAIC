@@ -4,7 +4,7 @@ const http = require('node:http');
 const { app, channel } = require('bridge');
 
 const WEB_HOST = '127.0.0.1';
-const WEB_PORT = 3000;
+const webPort = () => Number(process.env.PORT || 3000);
 let status = { state: 'starting', node: process.version };
 
 function report(state, extra = {}) {
@@ -29,7 +29,7 @@ function delay(ms) {
 function probeWebServer() {
   return new Promise((resolve, reject) => {
     const request = http.get(
-      { host: WEB_HOST, port: WEB_PORT, path: '/', timeout: 1500 },
+      { host: WEB_HOST, port: webPort(), path: '/', timeout: 1500 },
       (response) => {
         response.resume();
         resolve(response.statusCode || 500);
@@ -73,7 +73,8 @@ async function startOpenMAIC() {
   report('starting-web-server');
   await waitForWebServer();
 
-  report('web-ready', { url: 'http://127.0.0.1:3000' });
+  report('web-ready', { url: 'http://' + WEB_HOST + ':' + webPort() });
+  console.info('OPENMAIC_ANDROID_WEB_READY ' + webPort());
 }
 
 startOpenMAIC().catch((error) => {
