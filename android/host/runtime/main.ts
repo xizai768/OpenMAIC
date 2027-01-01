@@ -79,6 +79,8 @@ const hostState: {
   runtime?: Awaited<ReturnType<typeof startRuntime>>;
   persistence?: Awaited<ReturnType<typeof getServerPersistenceProvider>>;
   dataRoot: string;
+  databasePort: number;
+  webPort: number;
 } = { database, databaseServer, dataRoot };
 (globalThis as typeof globalThis & { __OPENMAIC_ANDROID_HOST__?: typeof hostState })
   .__OPENMAIC_ANDROID_HOST__ = hostState;
