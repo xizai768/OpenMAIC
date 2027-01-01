@@ -12,6 +12,12 @@ let db;
 let server;
 let pool;
 
+async function startDatabase() {
+  db = await PGlite.create(dataDir);
+  server = new PGLiteSocketServer({ db, host: '127.0.0.1', port: Number(process.env.PGLITE_TEST_PORT || 55439) });
+  await server.start();
+}
+
 async function stopDatabase() {
   await pool?.end();
   pool = undefined;
