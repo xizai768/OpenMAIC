@@ -88,6 +88,9 @@ const nextConfig: NextConfig = {
     // figure crops). Its platform binary is a `.node` file that cannot be
     // bundled; it is loaded natively from node_modules instead.
     '@napi-rs/canvas',
+    // Embedded Android database engine and its local PostgreSQL wire-protocol server.
+    '@electric-sql/pglite',
+    '@electric-sql/pglite-socket',
   ],
   // Testing the app on a phone over the LAN: Next serves dev resources only to
   // the origins listed here, and a page from another host renders but cannot
