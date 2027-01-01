@@ -10,19 +10,20 @@ function show(label: string, value?: unknown) {
 }
 
 await Nodejs.addListener('message', (event) => {
-  if (event.eventName === 'openmaic-node-status') {
-    const payload = event.args?.[0] as Record<string, unknown> | undefined;
-    if (payload?.state === 'web-ready' && typeof payload.url === 'string') {
-      show('OpenMAIC 服务已就绪，正在打开应用…', payload);
-      if (payload.url.startsWith('http://127.0.0.1:')) window.location.replace(payload.url);
-    } else if (payload?.state === 'error') {
-      show('OpenMAIC 启动失败。', payload);
-    } else if (payload?.state === 'runtime-ready') {
-      show('本地数据库和 OpenMAIC Runtime 已就绪，正在启动网页服务…', payload);
+  if (event.eventName !== 'openmaic-node-status') return;
+
+  const payload = event.args?.[0] as Record<string, unknown> | undefined;
+  if (payload?.state === 'web-ready' && typeof payload.url === 'string') {
+    show('OpenMAIC 服务已就绪，正在打开应用…', payload);
+    if (payload.url.startsWith('http://127.0.0.1:')) {
+      window.location.replace(payload.url);
     }
-    } else {
-      show('正在初始化 Node.js 服务…', payload);
-    }
+  } else if (payload?.state === 'error') {
+    show('OpenMAIC 启动失败。', payload);
+  } else if (payload?.state === 'runtime-ready') {
+    show('本地数据库和 OpenMAIC Runtime 已就绪，正在启动网页服务…', payload);
+  } else {
+    show('正在初始化 OpenMAIC 服务…', payload);
   }
 });
 
