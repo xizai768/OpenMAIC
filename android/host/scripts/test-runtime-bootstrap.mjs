@@ -30,7 +30,8 @@ try {
   assert.ok(process.env.OPENMAIC_RUNTIME_SERVICE_KEY, 'Runtime service key was not configured');
   assert.ok(process.env.OPENMAIC_SECRET_KEY, 'Persistent instance secret was not configured');
 
-  const { Pool } = await import('pg');
+  const pg = await import('pg');
+  const Pool = pg.default?.Pool ?? pg.Pool;
   pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
   const query = await pool.query('SELECT 1 AS ok');
   assert.equal(query.rows[0].ok, 1, 'pg.Pool could not query the embedded PGlite server');
