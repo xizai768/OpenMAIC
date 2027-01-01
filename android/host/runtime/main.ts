@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createServer } from 'node:net';
 
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
@@ -40,7 +41,26 @@ async function persistentInstanceSecret(): Promise<string> {
   }
 }
 
+async function reserveLoopbackPort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => resolve());
+  });
+  const address = probe.address();
+  if (!address || typeof address === 'string') {
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    throw new Error('Could not reserve a loopback TCP port for the Android host.');
+  }
+  await new Promise<void>((resolve, reject) =>
+    probe.close((error) => (error ? reject(error) : resolve())),
+  );
+  return address.port;
+}
+
 const instanceSecret = await persistentInstanceSecret();
+const databasePort = await reserveLoopbackPort();
+const webPort = await reserveLoopbackPort();
 const databaseDirectory = path.join(dataRoot, 'openmaic-database');
 const database = await PGlite.create(databaseDirectory);
 await database.waitReady;
@@ -48,7 +68,7 @@ await database.waitReady;
 const databaseServer = new PGLiteSocketServer({
   db: database,
   host: '127.0.0.1',
-  port: 55439,
+  port: databasePort,
   maxConnections: 10,
 });
 await databaseServer.start();
@@ -74,7 +94,7 @@ process.env.HOME = homeDirectory;
 process.env.XDG_CACHE_HOME = cacheDirectory;
 process.env.TMPDIR = temporaryDirectory;
 process.env.DATABASE_URL =
-  'postgres://postgres:postgres@127.0.0.1:55439/postgres?sslmode=disable';
+  `postgres://postgres:postgres@127.0.0.1:${databasePort}/postgres?sslmode=disable`;
 process.env.ASSET_S3_BUCKET = '';
 process.env.PG_POOL_MAX = '5';
 process.env.OPENMAIC_RUNTIME_PG_POOL_MAX = '5';
@@ -87,7 +107,7 @@ process.env.OPENMAIC_RUNTIME_HOST = '127.0.0.1';
 process.env.OPENMAIC_RUNTIME_PORT = '0';
 process.env.OWNER_SINGLE_USER = 'true';
 process.env.OWNER_SINGLE_USER_ID = 'android-local';
-process.env.PORT = '3000';
+process.env.PORT = String(webPort);
 process.env.HOSTNAME = '127.0.0.1';
 
 // Initialize the exact persistence provider used by application routes before
@@ -105,6 +125,6 @@ hostState.runtime = runtime;
 process.env.OPENMAIC_RUNTIME_URL = runtime.url;
 
 console.info('[android-host] PGlite and OpenMAIC Runtime are ready', {
-  database: '127.0.0.1:55439',
+  database: `127.0.0.1:${databasePort}`,
   runtime: runtime.url,
 });
