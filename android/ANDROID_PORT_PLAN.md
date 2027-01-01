@@ -85,7 +85,8 @@ The Android spike must audit every runtime-loaded native module, including trans
 - Dedicated branch: `android/experimental-port`.
 - Architecture investigation documented and refined against the current plugin/PGlite documentation.
 - Confirmed that the Runtime has an in-process `startRuntime()` entry point (`runtime/main.ts` delegates to `runtime/start`), which is the most promising integration seam; the normal launcher remains unsuitable because it manages child processes.
-- Still unverified: direct import and lifecycle behavior of `startRuntime()` inside the embedded mobile runtime; Next.js custom-server compatibility with this project's runtime integrations; PGlite migration/concurrency compatibility; Android support for all native/transitive dependencies.
+- Verified in CI: PGlite Socket with a five-connection `pg.Pool`, independent concurrent transactions, advisory locks and filesystem persistence; all 26 registered application schema migration sets apply and verify idempotently on PGlite 0.3.x using the in-process test adapter. This is schema-layer evidence, not yet proof of the complete app or Android filesystem backend.
+- Still unverified: full `getServerPersistenceProvider()` bootstrap on PGlite (a new CI test is now running); direct import and lifecycle behavior of `startRuntime()` inside the embedded mobile runtime; Next.js custom-server compatibility with this project's runtime integrations; Android support for all native/transitive dependencies.
 - No Android host, APK, or validated mobile build exists yet.
 
 
@@ -148,3 +149,29 @@ The first CI run on the repaired test passed: `pg.Pool(max: 1)`, parameter bindi
 - [Capawesome Capacitor Node.js plugin](https://github.com/capawesome-team/capacitor-plugins/tree/main/packages/nodejs): Node.js 24.5.0; Android support; one runtime instance per app launch; no `child_process`; native addons require Android prebuilds; persistent data belongs in `app.datadir()`.
 - [PGlite Socket documentation](https://pglite.dev/docs/pglite-socket): PostgreSQL wire-protocol server over Node `net`; concurrent clients are multiplexed over one underlying connection and not all PostgreSQL use cases are guaranteed.
 - [Next.js custom server documentation](https://nextjs.org/docs/app/guides/custom-server): programmatic Next.js server startup is supported, but custom servers cannot be combined with `output: 'standalone'`.
+
+
+## Progress update — 2027-01-01
+
+The database CI gate has advanced beyond the isolated wire-protocol spike:
+
+- GitHub Actions run #13 completed successfully.
+- The socket-backed `pg.Pool` test passed with five pool connections, four deliberately interleaved independent transactions, advisory locks, parameter binding, commit/rollback, and filesystem persistence after closing and reopening PGlite.
+- The application schema test passed: every migration set in `APP_SCHEMA_STORES` was applied to a fresh PGlite database, verified, then run a second time with no further migrations. The ledger count matched the complete registered migration inventory (26 stores).
+- Boundary: this invokes the real migration definitions through the project's migration/bootstrap-lock layer. It does not yet prove every application store's higher-level bootstrap, backfill, and provider initialization.
+
+### Next database gate: full persistence provider
+
+Added `tests/persistence/android-pglite-provider.test.ts`, which invokes the real `getServerPersistenceProvider()` entry point using the PGlite test pool. This exercises the same application-level schema setup used by routes, then checks that runtime and asset stores are constructed and that asset-reference tracking is initialized. The Android database workflow now runs this test after the migration test.
+
+This test is deliberately stricter than the migration-only test. If it fails, use the exact failing SQL/feature to decide whether a narrow compatibility adapter is safe; do not silently skip application initialization.
+
+### Remaining Android implementation gates
+
+1. Full provider bootstrap test on CI.
+2. Build a minimal Capacitor Android host with the Capawesome Node plugin and prove Node starts and serves a loopback HTTP response on an ARM64 Android device/emulator.
+3. Audit native/transitive dependencies (especially `sharp`, `@napi-rs/canvas`, and optional server packages) against Android ARM64.
+4. Implement the mobile host's PGlite filesystem/socket lifecycle and single-process Runtime + Next server startup.
+5. Build, install and smoke-test the APK; only then publish an APK artifact.
+
+No APK exists yet. The current progress is a verified database compatibility foundation plus an application-provider integration test now queued in CI, not a usable Android application.
