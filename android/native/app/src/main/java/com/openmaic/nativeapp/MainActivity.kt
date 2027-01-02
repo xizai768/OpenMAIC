@@ -15,12 +15,11 @@ import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -28,7 +27,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,14 +38,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.openmaic.nativeapp.course.CourseViewModel
 import com.openmaic.nativeapp.settings.SettingsViewModel
 import com.openmaic.nativeapp.ui.Accent
+import com.openmaic.nativeapp.ui.AccentSoft
 import com.openmaic.nativeapp.ui.Canvas
+import com.openmaic.nativeapp.ui.CardSurface
 import com.openmaic.nativeapp.ui.ClassroomScreen
 import com.openmaic.nativeapp.ui.CourseDetailScreen
 import com.openmaic.nativeapp.ui.CreateCourseScreen
 import com.openmaic.nativeapp.ui.FavoritesScreen
 import com.openmaic.nativeapp.ui.HomeScreen
-import com.openmaic.nativeapp.ui.Ink
 import com.openmaic.nativeapp.ui.LibraryScreen
+import com.openmaic.nativeapp.ui.Muted
+import com.openmaic.nativeapp.ui.OpenMaicTheme
 import com.openmaic.nativeapp.ui.PracticeScreen
 import com.openmaic.nativeapp.ui.SettingsScreen
 
@@ -55,17 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(
-                colorScheme = lightColorScheme(
-                    primary = Accent,
-                    onPrimary = Color.White,
-                    background = Canvas,
-                    surface = Color.White,
-                    onSurface = Ink,
-                ),
-            ) {
-                OpenMaicApp()
-            }
+            OpenMaicApp()
         }
     }
 }
@@ -76,6 +67,7 @@ private fun OpenMaicApp() {
     val settingsViewModel: SettingsViewModel = viewModel()
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val activeTeacher by settingsViewModel.activeTeacher.collectAsStateWithLifecycle()
+    OpenMaicTheme(themeMode = settingsState.themeMode) {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, settingsViewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -106,10 +98,17 @@ private fun OpenMaicApp() {
     Scaffold(
         containerColor = Canvas,
         bottomBar = {
-            NavigationBar(containerColor = Color.White) {
+            NavigationBar(containerColor = CardSurface) {
                 tabs.forEachIndexed { index, label ->
                     NavigationBarItem(
                         selected = selected == index,
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Accent,
+                            selectedTextColor = Accent,
+                            indicatorColor = AccentSoft,
+                            unselectedIconColor = Muted,
+                            unselectedTextColor = Muted,
+                        ),
                         onClick = {
                             if (selected != index) courseViewModel.clearCourseDeleteError()
                             if (showingCourse) courseViewModel.closeCourse()
@@ -290,8 +289,10 @@ private fun OpenMaicApp() {
                     onCloneVoice = settingsViewModel::cloneCustomVoice,
                     onClearFishKey = settingsViewModel::clearFishKey,
                     onSaveTeacher = settingsViewModel::saveTeacher,
+                    onThemeModeChange = settingsViewModel::onThemeModeChange,
                 )
             }
         }
+    }
     }
 }

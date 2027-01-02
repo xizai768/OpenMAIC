@@ -1,5 +1,6 @@
 package com.openmaic.nativeapp.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -93,18 +95,40 @@ fun HomeScreen(
         Spacer(Modifier.height(24.dp))
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFFE7F1EF)),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
         ) {
-            Column(Modifier.padding(20.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.linearGradient(listOf(HeroStart, HeroEnd)))
+                    .padding(20.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Accent)
-                    Text("  新建学习主题", color = Accent, fontWeight = FontWeight.SemiBold)
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(AccentSoft, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = Accent,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text("新建学习主题", color = Accent, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("从一个你想弄懂的问题开始，让 AI 老师和同学陪你探索。", color = Ink, lineHeight = 23.sp)
                 Spacer(Modifier.height(18.dp))
-                Button(onClick = onCreateClick, modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = onCreateClick,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
                     Text("开始创建")
                 }
             }
@@ -114,7 +138,7 @@ fun HomeScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4E5)),
+                colors = CardDefaults.cardColors(containerColor = WarnSurface),
             ) {
                 Column(Modifier.padding(18.dp)) {
                     Text("还没有配置模型服务", fontWeight = FontWeight.SemiBold, color = Ink)
@@ -189,7 +213,7 @@ internal fun CourseCard(
             .fillMaxWidth()
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = CardSurface),
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.Top) {
@@ -232,12 +256,12 @@ internal fun CourseCard(
                             onDismissRequest = { menuExpanded = false },
                         ) {
                             DropdownMenuItem(
-                                text = { Text("删除课程", color = Color(0xFFB3261E)) },
+                                text = { Text("删除课程", color = ErrorText) },
                                 leadingIcon = {
                                     Icon(
                                         Icons.Default.Delete,
                                         contentDescription = null,
-                                        tint = Color(0xFFB3261E),
+                                        tint = ErrorText,
                                     )
                                 },
                                 enabled = !deleting,

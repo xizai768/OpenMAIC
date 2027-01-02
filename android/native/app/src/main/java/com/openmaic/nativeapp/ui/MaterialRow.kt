@@ -45,7 +45,7 @@ fun MaterialRow(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = CardSurface),
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
@@ -53,7 +53,7 @@ fun MaterialRow(
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFFE7F1EF),
+                color = AccentSoft,
                 modifier = Modifier.size(40.dp),
             ) {
                 Box(
@@ -102,7 +102,7 @@ fun MaterialRow(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         error,
-                        color = Color(0xFFB3261E),
+                        color = ErrorText,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                     )

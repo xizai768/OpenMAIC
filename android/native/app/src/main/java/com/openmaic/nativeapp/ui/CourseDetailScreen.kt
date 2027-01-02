@@ -91,7 +91,7 @@ fun CourseDetailScreen(
                 Icon(
                     Icons.Default.Delete,
                     contentDescription = "删除课程",
-                    tint = Color(0xFFB3261E),
+                    tint = ErrorText,
                 )
             }
         }
@@ -190,12 +190,12 @@ fun CourseDetailScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFFBEAEA),
+                color = ErrorSurface,
             ) {
                 Text(
                     message,
                     modifier = Modifier.padding(14.dp),
-                    color = Color(0xFFB3261E),
+                    color = ErrorText,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
                 )
@@ -229,7 +229,7 @@ fun CourseDetailScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                colors = CardDefaults.cardColors(containerColor = CardSurface),
             ) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
@@ -281,7 +281,7 @@ private fun InfoCard(label: String, value: String) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = CardSurface),
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(label, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)

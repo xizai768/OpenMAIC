@@ -3,7 +3,7 @@
     <application
         android:allowBackup="false"
         android:label="OpenMAIC"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/Theme.OpenMAIC"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"

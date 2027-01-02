@@ -66,6 +66,7 @@ import com.openmaic.nativeapp.settings.SettingsUiState
 import com.openmaic.nativeapp.settings.TeacherAvatars
 import com.openmaic.nativeapp.settings.TeacherStyles
 import com.openmaic.nativeapp.settings.TeacherVoiceModes
+import com.openmaic.nativeapp.settings.ThemeMode
 import com.openmaic.nativeapp.settings.VoiceSampleStore
 import java.util.Locale
 
@@ -106,6 +107,7 @@ fun SettingsScreen(
     onCloneVoice: () -> Unit,
     onClearFishKey: () -> Unit,
     onSaveTeacher: () -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val speaker = rememberTeacherSpeaker()
@@ -187,7 +189,33 @@ fun SettingsScreen(
         Text("配置你自己的模型服务、老师形象与声音。API Key 只保存在本机。", color = Muted)
         Spacer(Modifier.height(20.dp))
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = CardSurface),
+            shape = RoundedCornerShape(18.dp),
+        ) {
+            Column(Modifier.padding(18.dp)) {
+                Text("外观", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 18.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "夜间模式使用深色背景和更柔和的配色，适合晚上学习。",
+                    color = Muted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = uiState.themeMode == mode,
+                            onClick = { onThemeModeChange(mode) },
+                            label = { Text(mode.label) },
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Card(
+            colors = CardDefaults.cardColors(containerColor = CardSurface),
             shape = RoundedCornerShape(18.dp),
         ) {
             Column(Modifier.padding(18.dp)) {
@@ -283,7 +311,7 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(12.dp))
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = CardSurface),
             shape = RoundedCornerShape(18.dp),
         ) {
             Column(Modifier.padding(18.dp)) {
@@ -420,7 +448,7 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(12.dp))
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = CardSurface),
             shape = RoundedCornerShape(18.dp),
         ) {
             Column(Modifier.padding(18.dp)) {
@@ -479,7 +507,7 @@ fun SettingsScreen(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "当前设备没有可用的文字转语音引擎，请在系统设置中检查或安装中文语音。",
-                            color = Color(0xFF9B4A00),
+                            color = WarnText,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                         )
@@ -487,7 +515,7 @@ fun SettingsScreen(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "没有检测到中文语音。可以继续使用“跟随系统默认”，或在系统设置中安装中文 TTS。",
-                            color = Color(0xFF9B4A00),
+                            color = WarnText,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                         )
@@ -641,7 +669,7 @@ fun SettingsScreen(
                     uiState.voiceSample?.let { sample ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFF3F6F5),
+                            color = FieldSurface,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -665,7 +693,7 @@ fun SettingsScreen(
                                         Spacer(Modifier.height(2.dp))
                                         Text(
                                             "录音较短，建议至少 10 秒；太短可能影响克隆效果。",
-                                            color = Color(0xFF9B4A00),
+                                            color = WarnText,
                                             fontSize = 11.sp,
                                             lineHeight = 16.sp,
                                         )
@@ -744,7 +772,7 @@ fun SettingsScreen(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
-                                color = Color.White,
+                                color = OnAccent,
                             )
                             Spacer(Modifier.width(6.dp))
                         }
@@ -816,7 +844,7 @@ fun SettingsScreen(
                     if (teacher.externalTtsBaseUrl.isNotBlank() && !externalEndpointReady) {
                         Text(
                             "地址无效：需以 http:// 或 https:// 开头，且不能带查询参数。",
-                            color = Color(0xFF9B4A00),
+                            color = WarnText,
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                         )
@@ -990,7 +1018,7 @@ fun SettingsScreen(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
-                                color = Color.White,
+                                color = OnAccent,
                             )
                             Spacer(Modifier.width(6.dp))
                         }
@@ -1060,7 +1088,7 @@ fun SettingsScreen(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "系统文字转语音不可用，请检查系统设置。",
-                            color = Color(0xFFB3261E),
+                            color = ErrorText,
                             fontSize = 13.sp,
                         )
                     }
@@ -1112,7 +1140,7 @@ fun SettingsScreen(
                                             ?.let { "：$it" }
                                             .orEmpty()
                                 } ?: "没有读取到已有音色。",
-                                color = if (listNotice != null) Color(0xFFB3261E) else Muted,
+                                color = if (listNotice != null) ErrorText else Muted,
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
                             )
@@ -1132,7 +1160,7 @@ fun SettingsScreen(
                                             ?.takeIf { it.isNotBlank() }
                                             ?.let { "：$it" }
                                             .orEmpty(),
-                                    color = Color(0xFFB3261E),
+                                    color = ErrorText,
                                     fontSize = 12.sp,
                                     lineHeight = 18.sp,
                                 )
@@ -1142,7 +1170,7 @@ fun SettingsScreen(
                                 if (index > 0) Spacer(Modifier.height(6.dp))
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = Color(0xFFF3F6F5),
+                                    color = FieldSurface,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable(enabled = !uiState.usingExistingVoice) {
@@ -1223,12 +1251,12 @@ private fun ResultSurface(result: ConnectionTestResult) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = if (result.ok) Color(0xFFE7F1EF) else Color(0xFFFBEAEA),
+        color = if (result.ok) AccentSoft else ErrorSurface,
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(
                 result.message,
-                color = if (result.ok) Accent else Color(0xFFB3261E),
+                color = if (result.ok) Accent else ErrorText,
                 fontWeight = FontWeight.SemiBold,
             )
             if (!result.detail.isNullOrBlank()) {

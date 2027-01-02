@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 data class SettingsUiState(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val baseUrl: String = "",
     val model: String = "",
     val apiKeyInput: String = "",
@@ -56,6 +57,7 @@ data class SettingsUiState(
 
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val store = ProviderSettingsStore(app)
+    private val themeStore = ThemeSettingsStore(app)
     private val teacherStore = TeacherSettingsStore(app)
     private val voiceKeyStore = CustomVoiceKeyStore(app)
     private val externalKeyStore = ExternalTtsKeyStore(app)
@@ -91,6 +93,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }.stateIn(viewModelScope, SharingStarted.Eagerly, TeacherProfile())
 
     init {
+        viewModelScope.launch {
+            themeStore.themeMode.collect { mode ->
+                _uiState.update { it.copy(themeMode = mode) }
+            }
+        }
         viewModelScope.launch {
             store.settings.collect { stored ->
                 _uiState.update {
@@ -135,6 +142,13 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onBaseUrlChange(value: String) {
         _uiState.update { it.copy(baseUrl = value, result = null) }
+    }
+
+    fun onThemeModeChange(mode: ThemeMode) {
+        _uiState.update { it.copy(themeMode = mode) }
+        viewModelScope.launch {
+            runCatching { themeStore.save(mode) }
+        }
     }
 
     fun onModelChange(value: String) {

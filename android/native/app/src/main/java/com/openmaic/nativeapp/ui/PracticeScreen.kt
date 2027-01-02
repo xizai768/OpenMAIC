@@ -101,7 +101,7 @@ fun PracticeScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
-                        color = Color.White,
+                        color = CardSurface,
                     ) {
                         Row(
                             modifier = Modifier.padding(18.dp),
@@ -143,7 +143,7 @@ fun PracticeScreen(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp),
-                                color = Color.White,
+                                color = CardSurface,
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
@@ -151,7 +151,7 @@ fun PracticeScreen(
                                 ) {
                                     Text(
                                         if (exercise.correct == true) "✓" else "✗",
-                                        color = if (exercise.correct == true) Accent else Color(0xFFB3261E),
+                                        color = if (exercise.correct == true) Accent else ErrorText,
                                         fontWeight = FontWeight.Bold,
                                     )
                                     Spacer(Modifier.width(8.dp))
@@ -187,7 +187,7 @@ fun PracticeScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
-                        color = Color.White,
+                        color = CardSurface,
                     ) {
                         Text(
                             current.question,
@@ -218,7 +218,7 @@ fun PracticeScreen(
                     }
                     practice.gradingError?.let { message ->
                         Spacer(Modifier.height(8.dp))
-                        Text(message, color = Color(0xFFB3261E), fontSize = 13.sp, lineHeight = 19.sp)
+                        Text(message, color = ErrorText, fontSize = 13.sp, lineHeight = 19.sp)
                     }
                     if (practice.grading) {
                         Spacer(Modifier.height(8.dp))
@@ -255,7 +255,7 @@ private fun QuestionInput(
                     .fillMaxWidth()
                     .clickable(enabled = !grading) { selected = index },
                 shape = RoundedCornerShape(14.dp),
-                color = if (isSelected) Color(0xFFE7F1EF) else Color.White,
+                color = if (isSelected) AccentSoft else CardSurface,
             ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
@@ -305,12 +305,12 @@ private fun FeedbackCard(exercise: ExerciseEntity) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = if (correct) Color(0xFFE7F1EF) else Color(0xFFFBEAEA),
+        color = if (correct) AccentSoft else ErrorSurface,
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(
                 if (correct) "回答正确" else "回答有误",
-                color = if (correct) Accent else Color(0xFFB3261E),
+                color = if (correct) Accent else ErrorText,
                 fontWeight = FontWeight.SemiBold,
             )
             if (!exercise.feedback.isNullOrBlank()) {
@@ -345,10 +345,10 @@ private fun ErrorCard(message: String, actionLabel: String? = null, onAction: ((
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFFFBEAEA),
+        color = ErrorSurface,
     ) {
         Column(Modifier.padding(14.dp)) {
-            Text(message, color = Color(0xFFB3261E), lineHeight = 21.sp)
+            Text(message, color = ErrorText, lineHeight = 21.sp)
             if (actionLabel != null && onAction != null) {
                 Spacer(Modifier.height(4.dp))
                 TextButton(

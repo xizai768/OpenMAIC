@@ -262,12 +262,12 @@ private fun MessageBubble(
         Surface(
             modifier = Modifier.fillMaxWidth(if (isUser) 0.86f else 0.93f),
             shape = RoundedCornerShape(16.dp),
-            color = if (isUser) Accent else Color.White,
+            color = if (isUser) Accent else CardSurface,
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Text(
                     content,
-                    color = if (isUser) Color.White else Ink,
+                    color = if (isUser) OnAccent else Ink,
                     lineHeight = 22.sp,
                 )
                 if (!isUser && (onToggleFavorite != null || onSpeak != null)) {
@@ -314,10 +314,10 @@ private fun ClassroomError(message: String, onRetry: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFFFBEAEA),
+        color = ErrorSurface,
     ) {
         Column(Modifier.padding(14.dp)) {
-            Text(message, color = Color(0xFFB3261E), lineHeight = 21.sp)
+            Text(message, color = ErrorText, lineHeight = 21.sp)
             Spacer(Modifier.height(4.dp))
             TextButton(
                 onClick = onRetry,

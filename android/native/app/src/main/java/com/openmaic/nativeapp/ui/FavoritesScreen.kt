@@ -66,12 +66,12 @@ fun FavoritesScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFFBEAEA),
+                color = ErrorSurface,
             ) {
                 Text(
                     it,
                     modifier = Modifier.padding(14.dp),
-                    color = Color(0xFFB3261E),
+                    color = ErrorText,
                     fontSize = 13.sp,
                 )
             }
@@ -158,7 +158,7 @@ private fun FavoriteMessageCard(
             .fillMaxWidth()
             .clickable(onClick = onOpen),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = CardSurface),
     ) {
         Column(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 14.dp, end = 8.dp)) {
             Row(verticalAlignment = Alignment.Top) {

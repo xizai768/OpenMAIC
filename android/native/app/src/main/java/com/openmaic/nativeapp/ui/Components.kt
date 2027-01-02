@@ -18,7 +18,7 @@ fun EmptyState(message: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = Color.White,
+        color = CardSurface,
     ) {
         Text(message, modifier = Modifier.padding(18.dp), color = Muted, lineHeight = 22.sp)
     }
@@ -29,12 +29,12 @@ fun ErrorNotice(message: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFFFBEAEA),
+        color = ErrorSurface,
     ) {
         Text(
             message,
             modifier = Modifier.padding(14.dp),
-            color = Color(0xFFB3261E),
+            color = ErrorText,
             fontSize = 13.sp,
             lineHeight = 19.sp,
         )
@@ -61,7 +61,7 @@ fun DeleteCourseDialog(
                 onClick = onConfirm,
                 enabled = !deleting,
             ) {
-                Text(if (deleting) "删除中…" else "删除", color = Color(0xFFB3261E))
+                Text(if (deleting) "删除中…" else "删除", color = ErrorText)
             }
         },
         dismissButton = {

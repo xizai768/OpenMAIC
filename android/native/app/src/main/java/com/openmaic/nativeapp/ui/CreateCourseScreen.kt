@@ -161,7 +161,7 @@ fun CreateCourseScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4E5)),
+                colors = CardDefaults.cardColors(containerColor = WarnSurface),
             ) {
                 Column(Modifier.padding(16.dp)) {
                     Text("还没有配置模型服务", fontWeight = FontWeight.SemiBold, color = Ink)
@@ -183,12 +183,12 @@ fun CreateCourseScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFFBEAEA),
+                color = ErrorSurface,
             ) {
                 Text(
                     it,
                     modifier = Modifier.padding(14.dp),
-                    color = Color(0xFFB3261E),
+                    color = ErrorText,
                     lineHeight = 21.sp,
                 )
             }
@@ -204,7 +204,7 @@ fun CreateCourseScreen(
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
                     strokeWidth = 2.dp,
-                    color = Color.White,
+                    color = OnAccent,
                 )
                 Spacer(Modifier.width(8.dp))
             }
