@@ -1,4 +1,5 @@
-import { cp, mkdir, readFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EXTERNAL_PACKAGES } from '../../../scripts/build-runtime.mjs';
@@ -142,3 +143,25 @@ console.log(
 );
 
 // Keep this packaging path covered by the public APK release workflow.
+
+
+// Android Gradle's asset merger runs out of heap when it walks the complete
+// dependency tree. Keep the complete project, but ship it as one ZIP asset.
+// The Node.js plugin's Android bootstrap extracts this archive before launch.
+const archive = path.join(root, 'android', 'host', 'openmaic-node-runtime.zip');
+await rm(archive, { force: true });
+const zip = spawnSync('zip', ['-qr', archive, '.'], { cwd: nodeProject, encoding: 'utf8' });
+if (zip.status !== 0) {
+  throw new Error('Could not archive the complete Node.js project: ' + (zip.stderr || zip.error?.message));
+}
+const verify = spawnSync('unzip', ['-tq', archive], { encoding: 'utf8' });
+if (verify.status !== 0) {
+  throw new Error('Node.js project archive failed integrity verification: ' + verify.stderr);
+}
+const entries = (verify.stdout || '').length;
+const children = await readdir(nodeProject);
+for (const child of children) {
+  await rm(path.join(nodeProject, child), { recursive: true, force: true });
+}
+await rename(archive, path.join(nodeProject, 'openmaic-node-runtime.zip'));
+console.log('Archived the complete Node.js project as one verified Android asset; archive listing bytes=' + entries);
