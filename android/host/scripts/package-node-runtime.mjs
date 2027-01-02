@@ -38,7 +38,8 @@ await mkdir(nodeModules, { recursive: true });
 async function findInstalledPackage(packageName, fromDirectory) {
   let directory = fromDirectory;
   while (directory.startsWith(root)) {
-    const candidate = path.join(directory, 'node_modules', ...packageName.split('/'));
+    const modulesDirectory = path.basename(directory) === 'node_modules' ? directory : path.join(directory, 'node_modules');
+    const candidate = path.join(modulesDirectory, ...packageName.split('/'));
     try {
       await readFile(path.join(candidate, 'package.json'), 'utf8');
       return candidate;
