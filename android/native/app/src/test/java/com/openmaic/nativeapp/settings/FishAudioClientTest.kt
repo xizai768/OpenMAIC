@@ -101,6 +101,7 @@ class FishAudioClientTest {
 
         assertTrue(error is VoiceServiceException)
         assertEquals("Fish Audio API Key 无效（401）", error?.message)
+        assertEquals(401, (error as VoiceServiceException).code)
         assertTrue((error as VoiceServiceException).detail.orEmpty().contains("invalid api key"))
     }
 
@@ -348,5 +349,22 @@ class FishAudioClientTest {
         assertTrue(error is VoiceServiceException)
         assertEquals("音色 ID 格式不正确，请填写 Fish Audio 音色 ID", error?.message)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun mapsPermissionErrorWithHttpCode() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(403)
+                .setBody("""{"message":"insufficient scope"}"""),
+        )
+
+        val error = runCatching {
+            apiClient().getVoice("fish-key", "voice-42")
+        }.exceptionOrNull()
+
+        assertTrue(error is VoiceServiceException)
+        assertEquals("Fish Audio API Key 权限不足（403）", error?.message)
+        assertEquals(403, (error as VoiceServiceException).code)
     }
 }

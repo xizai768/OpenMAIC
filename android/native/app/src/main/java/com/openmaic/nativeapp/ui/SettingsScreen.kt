@@ -100,7 +100,7 @@ fun SettingsScreen(
     onCustomVoiceModelChange: (String) -> Unit,
     onExistingVoiceIdChange: (String) -> Unit,
     onLoadExistingVoices: () -> Unit,
-    onUseExistingVoice: (String, String) -> Unit,
+    onUseExistingVoice: (String, String, String) -> Unit,
     onVoiceSamplePicked: (Uri) -> Unit,
     onVoiceSampleCleared: () -> Unit,
     onCloneVoice: () -> Unit,
@@ -526,7 +526,7 @@ fun SettingsScreen(
                         singleLine = true,
                         enabled = !voiceBusy,
                         supportingText = {
-                            Text("使用 Android Keystore 加密保存；填写后点“保存老师设置”或克隆成功时保存。Scoped Key 需包含语音合成和音色模型权限。")
+                            Text("使用 Android Keystore 加密保存；填写后点“保存老师设置”、选择已有音色或克隆成功时保存。Scoped Key 需包含语音合成和音色模型权限。")
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -590,14 +590,14 @@ fun SettingsScreen(
                         singleLine = true,
                         enabled = !voiceBusy,
                         supportingText = {
-                            Text("也可以在 Fish Audio 官网复制音色 ID；如果列表里看不到，可直接填写。")
+                            Text("也可以从 fish.audio/m/... 音色链接中复制 ID；列表最多读取前 100 个。")
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(4.dp))
                     OutlinedButton(
                         onClick = {
-                            onUseExistingVoice(uiState.existingVoiceIdInput.trim(), "")
+                            onUseExistingVoice(uiState.existingVoiceIdInput.trim(), "", "")
                         },
                         enabled = !voiceBusy && uiState.existingVoiceIdInput.isNotBlank() && hasFishKey,
                     ) {
@@ -1146,7 +1146,7 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable(enabled = !uiState.usingExistingVoice) {
-                                            onUseExistingVoice(voice.id, voice.title)
+                                            onUseExistingVoice(voice.id, voice.title, voice.state)
                                             showExistingVoiceDialog = false
                                         },
                                 ) {
@@ -1177,6 +1177,13 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "最多显示前 100 个音色；找不到时可在“已有音色 ID”里手动填写。",
+                                color = Muted,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                            )
                         }
                     }
                 }

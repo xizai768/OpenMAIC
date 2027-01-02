@@ -290,7 +290,13 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onFishKeyChange(value: String) {
-        _uiState.update { it.copy(fishKeyInput = value, voiceNotice = null) }
+        _uiState.update {
+            it.copy(
+                fishKeyInput = value,
+                voiceNotice = null,
+                existingVoices = emptyList(),
+            )
+        }
     }
 
     fun onExternalKeyChange(value: String) {
@@ -377,7 +383,14 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val typedKey = state.fishKeyInput.trim().takeIf { it.isNotEmpty() }
-        _uiState.update { it.copy(voiceListing = true, voiceNotice = null, teacherNotice = null) }
+        _uiState.update {
+            it.copy(
+                existingVoices = emptyList(),
+                voiceListing = true,
+                voiceNotice = null,
+                teacherNotice = null,
+            )
+        }
         viewModelScope.launch {
             val key = typedKey ?: readStoredFishKeyOrNull()
             if (key.isNullOrBlank()) {
@@ -419,7 +432,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun useExistingVoice(voiceId: String, knownTitle: String = "") {
+    fun useExistingVoice(voiceId: String, knownTitle: String = "", knownState: String = "") {
         val state = _uiState.value
         if (!state.teacherLoaded) return
         if (state.voiceListing || state.voiceCloning || state.usingExistingVoice ||
@@ -427,10 +440,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         ) {
             return
         }
-        if (voiceId.isBlank()) {
+        val targetId = try {
+            FishAudioClient.resolveVoiceId(voiceId)
+        } catch (e: VoiceServiceException) {
             _uiState.update {
                 it.copy(
-                    voiceNotice = ConnectionTestResult(false, "请先填写已有音色 ID"),
+                    voiceNotice = ConnectionTestResult(false, e.message ?: "音色 ID 格式不正确"),
                 )
             }
             return
@@ -449,20 +464,32 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             try {
-                val voice = fishClient.getVoice(key, voiceId)
-                val status = voice.state.lowercase()
+                var resolvedId = targetId
+                var title = knownTitle.trim()
+                var status = knownState.trim().lowercase()
+                if (title.isBlank()) {
+                    try {
+                        val voice = fishClient.getVoice(key, targetId)
+                        resolvedId = voice.id
+                        title = voice.title
+                        status = voice.state.trim().lowercase()
+                    } catch (e: VoiceServiceException) {
+                        // Some private voices cannot be read individually by
+                        // GET /model/{id} (403) even though TTS accepts their
+                        // reference_id. Keep the ID so the user can still use it.
+                        if (e.code != 403) throw e
+                        title = "已有音色"
+                    }
+                }
                 if (status.contains("fail") || status.contains("error")) {
                     throw VoiceServiceException("这个音色模型当前不可用，请选择其他已有音色或重新克隆")
                 }
                 val ready = status.isBlank() || status == "trained" ||
                     status == "ready" || status == "completed"
-                val title = voice.title
-                    .ifBlank { knownTitle.trim() }
-                    .ifBlank { "已有音色" }
-                    .take(40)
+                title = title.ifBlank { "已有音色" }.take(40)
                 val draft = state.teacher.copy(
                     voiceMode = TeacherVoiceModes.CUSTOM,
-                    customVoiceId = voice.id,
+                    customVoiceId = resolvedId,
                     customVoiceTitle = title,
                 ).normalized()
                 // Publish the voice before writing it so a pending background
@@ -493,7 +520,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                                 } else {
                                     "已启用已有音色：$title（可能仍在处理中，稍后可试听）"
                                 },
-                                "音色 ID：${voice.id}",
+                                "音色 ID：$resolvedId",
                             )
                         } else {
                             ConnectionTestResult(
@@ -646,7 +673,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                         teacherSaving = false,
                         teacherNotice = ConnectionTestResult(
                             false,
-                            "请先克隆一个自定义音色，或切回手机语音",
+                            "请先选择已有音色或克隆一个音色，或切回手机语音",
                         ),
                     )
                 }
@@ -713,6 +740,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         fishKeyInput = "",
                         hasFishKey = false,
+                        existingVoices = emptyList(),
                         voiceNotice = ConnectionTestResult(
                             true,
                             "已清除 Fish Audio API Key；自定义音色会暂时无法朗读，请填写新 Key 或切回手机语音",

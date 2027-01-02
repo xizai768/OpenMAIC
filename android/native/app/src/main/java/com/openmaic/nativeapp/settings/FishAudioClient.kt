@@ -22,7 +22,11 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class VoiceServiceException(message: String, val detail: String? = null) : Exception(message)
+class VoiceServiceException(
+    message: String,
+    val detail: String? = null,
+    val code: Int? = null,
+) : Exception(message)
 
 data class ClonedVoice(
     val id: String,
@@ -141,7 +145,7 @@ class FishAudioClient(
 
     suspend fun getVoice(apiKey: String, voiceId: String): ClonedVoice {
         val key = requireKey(apiKey)
-        val id = normalizeVoiceId(voiceId)
+        val id = resolveVoiceId(voiceId)
         val request = Request.Builder()
             .url("$base/model/$id")
             .header("Authorization", "Bearer $key")
@@ -265,19 +269,6 @@ class FishAudioClient(
             )
         }
 
-    private fun normalizeVoiceId(raw: String): String {
-        val trimmed = raw.trim()
-        val fromLink = Regex(
-            """https?://(?:www\.)?fish\.audio/(?:[a-z]{2}(?:-[A-Za-z]{2})?/)?(?:m|model|voice)/([A-Za-z0-9_-]+)""",
-        ).find(trimmed)?.groupValues?.get(1)
-        val id = fromLink ?: trimmed
-        if (id.isEmpty()) throw VoiceServiceException("请先填写已有音色 ID")
-        if (!id.matches(Regex("[A-Za-z0-9_-]{1,160}"))) {
-            throw VoiceServiceException("音色 ID 格式不正确，请填写 Fish Audio 音色 ID")
-        }
-        return id
-    }
-
     private fun requireKey(apiKey: String): String {
         val key = apiKey.trim()
         if (key.isEmpty()) throw VoiceServiceException("请先填写 Fish Audio API Key")
@@ -297,7 +288,7 @@ class FishAudioClient(
             in 500..599 -> "Fish Audio 暂时不可用（$code）"
             else -> "Fish Audio 请求失败（HTTP $code）"
         }
-        return VoiceServiceException(message, errorDetail(body))
+        return VoiceServiceException(message, errorDetail(body), code)
     }
 
     private fun failureFromBody(body: String): VoiceServiceException {
@@ -384,5 +375,18 @@ class FishAudioClient(
             .writeTimeout(120, TimeUnit.SECONDS)
             .callTimeout(240, TimeUnit.SECONDS)
             .build()
+
+        fun resolveVoiceId(raw: String): String {
+            val trimmed = raw.trim()
+            val fromLink = Regex(
+                """https?://(?:www\.)?fish\.audio/(?:[a-z]{2}(?:-[A-Za-z]{2})?/)?(?:m|model|voice)/([A-Za-z0-9_-]+)""",
+            ).find(trimmed)?.groupValues?.get(1)
+            val id = fromLink ?: trimmed
+            if (id.isEmpty()) throw VoiceServiceException("请先填写已有音色 ID")
+            if (!id.matches(Regex("[A-Za-z0-9_-]{1,160}"))) {
+                throw VoiceServiceException("音色 ID 格式不正确，请填写 Fish Audio 音色 ID")
+            }
+            return id
+        }
     }
 }
