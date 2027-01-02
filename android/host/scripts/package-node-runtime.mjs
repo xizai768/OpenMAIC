@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { EXTERNAL_PACKAGES } from '../../../scripts/build-runtime.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -36,32 +37,48 @@ await mkdir(nodeModules, { recursive: true });
 // development versions. yaml is installed by the Android host because it is
 // a transitive dependency of the app's tooling, not a root direct dependency.
 async function findInstalledPackage(packageName, fromDirectory) {
-  let directory = fromDirectory;
-  while (directory.startsWith(root)) {
-    const modulesDirectory = path.basename(directory) === 'node_modules' ? directory : path.join(directory, 'node_modules');
-    const candidate = path.join(modulesDirectory, ...packageName.split('/'));
-    try {
-      await readFile(path.join(candidate, 'package.json'), 'utf8');
-      return candidate;
-    } catch {
-      directory = path.dirname(directory);
-    }
+  // Use Node's own resolver so pnpm's virtual-store and peer-dependency
+  // symlink layout is handled exactly as it is at runtime.
+  const requireFromPackage = createRequire(path.join(fromDirectory, 'package.json'));
+  let resolvedEntry;
+  try {
+    resolvedEntry = requireFromPackage.resolve(packageName);
+  } catch (error) {
+    throw new Error(`Runtime dependency "${packageName}" was not resolvable from ${fromDirectory}: ${error.message}`);
   }
-  throw new Error(`Runtime dependency "${packageName}" was not installed (looked from ${fromDirectory})`);
+
+  let directory = path.dirname(resolvedEntry);
+  while (directory.startsWith(root)) {
+    try {
+      const manifest = JSON.parse(await readFile(path.join(directory, 'package.json'), 'utf8'));
+      if (manifest.name === packageName) return directory;
+    } catch {
+      // Continue walking toward the package root.
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+  }
+  throw new Error(`Could not locate package root for "${packageName}" resolved from ${fromDirectory}`);
 }
 
 const copiedPackages = new Set();
 
 async function copyPackageTree(packageName, source, destination, ancestry = new Set()) {
   const realSource = await import('node:fs/promises').then(({ realpath }) => realpath(source));
+  if (ancestry.has(realSource)) return;
   const copyKey = `${realSource}=>${destination}`;
   if (copiedPackages.has(copyKey)) return;
   copiedPackages.add(copyKey);
 
   const manifest = JSON.parse(await readFile(path.join(realSource, 'package.json'), 'utf8'));
   await mkdir(path.dirname(destination), { recursive: true });
-  await cp(source, destination, { recursive: true, dereference: true, force: true });
-  if (ancestry.has(realSource)) return;
+  await cp(source, destination, {
+    recursive: true,
+    dereference: true,
+    force: true,
+    filter: (entry) => path.basename(entry) !== 'node_modules',
+  });
   const nextAncestry = new Set(ancestry);
   nextAncestry.add(realSource);
 
@@ -77,7 +94,7 @@ async function copyPackageTree(packageName, source, destination, ancestry = new 
   for (const dependencyName of dependencyNames) {
     let dependencySource;
     try {
-      dependencySource = await findInstalledPackage(dependencyName, path.dirname(realSource));
+      dependencySource = await findInstalledPackage(dependencyName, realSource);
     } catch (error) {
       if (manifest.optionalDependencies?.[dependencyName] || manifest.peerDependenciesMeta?.[dependencyName]?.optional) continue;
       throw error;
