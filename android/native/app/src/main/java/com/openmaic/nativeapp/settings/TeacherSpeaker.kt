@@ -37,11 +37,13 @@ data class TeacherVoiceOption(
 class TeacherSpeaker(context: Context) {
     private val appContext = context.applicationContext
     private val voiceKeyStore = CustomVoiceKeyStore(appContext)
+    private val externalKeyStore = ExternalTtsKeyStore(appContext)
     private val fishClient = FishAudioClient()
+    private val externalTtsClient = ExternalTtsClient()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var tts: TextToSpeech? = null
     private var pending: SpeechRequest? = null
-    private var customJob: Job? = null
+    private var remoteJob: Job? = null
     private var player: MediaPlayer? = null
     private var generation = 0L
 
@@ -96,19 +98,24 @@ class TeacherSpeaker(context: Context) {
     }
 
     /**
-     * Queue [text] for speech. [apiKeyOverride] lets the settings screen preview
-     * a key that has not been saved yet. Errors are reported through [error].
+     * Queue [text] for speech. The key overrides let the settings screen
+     * preview a key that has not been saved yet. Errors are reported through
+     * [error].
      */
     fun speak(
         text: String,
         teacher: TeacherProfile,
-        apiKeyOverride: String? = null,
+        fishKeyOverride: String? = null,
+        externalKeyOverride: String? = null,
     ): Boolean {
         error = null
-        if (teacher.usesCustomVoice) {
-            return speakCustom(text, teacher, apiKeyOverride)
+        if (teacher.usesExternalVoice) {
+            return speakExternal(text, teacher, externalKeyOverride)
         }
-        stopCustomSpeech()
+        if (teacher.usesCustomVoice) {
+            return speakCustom(text, teacher, fishKeyOverride)
+        }
+        stopRemoteSpeech()
         return speakSystem(text, teacher)
     }
 
@@ -134,7 +141,7 @@ class TeacherSpeaker(context: Context) {
     private fun speakCustom(
         text: String,
         teacher: TeacherProfile,
-        apiKeyOverride: String?,
+        fishKeyOverride: String?,
     ): Boolean {
         val cleaned = SpeechText.clean(text)
         if (cleaned.isBlank()) return true
@@ -145,7 +152,7 @@ class TeacherSpeaker(context: Context) {
         }
         pending = null
         runCatching { tts?.stop() }
-        stopCustomSpeech()
+        stopRemoteSpeech()
         val speechChunks = SpeechText.chunks(cleaned)
         if (speechChunks.isEmpty()) return true
         val myGeneration = generation
@@ -153,9 +160,9 @@ class TeacherSpeaker(context: Context) {
         val pitch = teacher.voicePitch.coerceIn(0.5f, 2.0f)
         val model = teacher.customVoiceModel
         busy = true
-        customJob = scope.launch {
+        remoteJob = scope.launch {
             try {
-                val key = apiKeyOverride?.trim()?.takeIf { it.isNotEmpty() }
+                val key = fishKeyOverride?.trim()?.takeIf { it.isNotEmpty() }
                     ?: try {
                         voiceKeyStore.readApiKey()
                     } catch (e: CancellationException) {
@@ -174,7 +181,7 @@ class TeacherSpeaker(context: Context) {
                 }
                 for (chunk in speechChunks) {
                     val audio = fishClient.synthesize(key, chunk, voiceId, model)
-                    val file = writeTempAudio(audio)
+                    val file = writeTempAudio(audio, ExternalTtsFormats.MP3)
                     try {
                         playAudio(file, rate, pitch)
                     } finally {
@@ -184,25 +191,100 @@ class TeacherSpeaker(context: Context) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (myGeneration == generation) {
-                    val detail = (e as? VoiceServiceException)?.detail
-                    error = if (detail.isNullOrBlank()) {
-                        e.message ?: "自定义音色朗读失败"
-                    } else {
-                        "${e.message ?: "自定义音色朗读失败"}：$detail"
-                    }
-                }
+                reportSpeechError(myGeneration, e, "自定义音色朗读失败")
             } finally {
                 if (myGeneration == generation) {
                     busy = false
-                    customJob = null
+                    remoteJob = null
                 }
             }
         }
         return true
     }
 
-    private suspend fun writeTempAudio(bytes: ByteArray): File = withContext(Dispatchers.IO) {
+    private fun speakExternal(
+        text: String,
+        teacher: TeacherProfile,
+        apiKeyOverride: String?,
+    ): Boolean {
+        val cleaned = SpeechText.clean(text)
+        if (cleaned.isBlank()) return true
+        val endpointError = ExternalTtsEndpoint.validationError(teacher.externalTtsBaseUrl)
+        if (endpointError != null) {
+            error = endpointError
+            return false
+        }
+        pending = null
+        runCatching { tts?.stop() }
+        stopRemoteSpeech()
+        val speechChunks = SpeechText.chunks(cleaned)
+        if (speechChunks.isEmpty()) return true
+        val myGeneration = generation
+        val rate = teacher.voiceRate.coerceIn(0.5f, 2.0f)
+        val pitch = teacher.voicePitch.coerceIn(0.5f, 2.0f)
+        val extension = ExternalTtsFormats.normalize(teacher.externalTtsFormat)
+        busy = true
+        remoteJob = scope.launch {
+            try {
+                val key = apiKeyOverride?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: try {
+                        externalKeyStore.readApiKey()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (myGeneration == generation) {
+                            error = "读取保存的通用 TTS API Key 失败，请在设置里重新填写"
+                        }
+                        return@launch
+                    }
+                for (chunk in speechChunks) {
+                    val audio = externalTtsClient.synthesize(
+                        baseUrl = teacher.externalTtsBaseUrl,
+                        apiKey = key,
+                        text = chunk,
+                        model = teacher.externalTtsModel,
+                        voice = teacher.externalTtsVoice,
+                        format = extension,
+                    )
+                    val file = writeTempAudio(audio, extension)
+                    try {
+                        playAudio(file, rate, pitch)
+                    } finally {
+                        file.delete()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportSpeechError(myGeneration, e, "通用 TTS 朗读失败")
+            } finally {
+                if (myGeneration == generation) {
+                    busy = false
+                    remoteJob = null
+                }
+            }
+        }
+        return true
+    }
+
+    private fun reportSpeechError(
+        expectedGeneration: Long,
+        failure: Exception,
+        fallback: String,
+    ) {
+        if (expectedGeneration != generation) return
+        val detail = (failure as? VoiceServiceException)?.detail
+        error = if (detail.isNullOrBlank()) {
+            failure.message ?: fallback
+        } else {
+            "${failure.message ?: fallback}：$detail"
+        }
+    }
+
+    private suspend fun writeTempAudio(
+        bytes: ByteArray,
+        extension: String,
+    ): File = withContext(Dispatchers.IO) {
         val directory = File(appContext.cacheDir, "teacher-speech").apply { mkdirs() }
         val cutoff = System.currentTimeMillis() - CACHE_MAX_AGE_MS
         directory.listFiles()?.forEach { file ->
@@ -210,7 +292,7 @@ class TeacherSpeaker(context: Context) {
         }
         val file = File(
             directory,
-            "tts_${System.currentTimeMillis()}_${(System.nanoTime() and 0xFFFF)}.mp3",
+            "tts_${System.currentTimeMillis()}_${(System.nanoTime() and 0xFFFF)}.$extension",
         )
         file.writeBytes(bytes)
         file
@@ -274,17 +356,17 @@ class TeacherSpeaker(context: Context) {
     fun stop() {
         pending = null
         runCatching { tts?.stop() }
-        stopCustomSpeech()
+        stopRemoteSpeech()
     }
 
     fun clearError() {
         error = null
     }
 
-    private fun stopCustomSpeech() {
+    private fun stopRemoteSpeech() {
         generation++
-        customJob?.cancel()
-        customJob = null
+        remoteJob?.cancel()
+        remoteJob = null
         player?.let { active ->
             runCatching { active.stop() }
             runCatching { active.reset() }
@@ -297,7 +379,7 @@ class TeacherSpeaker(context: Context) {
     fun release() {
         pending = null
         ready = false
-        stopCustomSpeech()
+        stopRemoteSpeech()
         scope.cancel()
         runCatching { tts?.stop() }
         runCatching { tts?.shutdown() }

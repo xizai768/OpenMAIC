@@ -59,6 +59,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmaic.nativeapp.provider.ConnectionTestResult
+import com.openmaic.nativeapp.settings.ExternalTtsEndpoint
+import com.openmaic.nativeapp.settings.ExternalTtsFormats
 import com.openmaic.nativeapp.settings.FishAudioClient
 import com.openmaic.nativeapp.settings.SettingsUiState
 import com.openmaic.nativeapp.settings.TeacherAvatars
@@ -88,6 +90,12 @@ fun SettingsScreen(
     onTeacherAutoSpeakChange: (Boolean) -> Unit,
     onTeacherVoiceModeChange: (String) -> Unit,
     onFishKeyChange: (String) -> Unit,
+    onExternalTtsBaseUrlChange: (String) -> Unit,
+    onExternalTtsModelChange: (String) -> Unit,
+    onExternalTtsVoiceChange: (String) -> Unit,
+    onExternalTtsFormatChange: (String) -> Unit,
+    onExternalKeyChange: (String) -> Unit,
+    onClearExternalTtsKey: () -> Unit,
     onCustomVoiceTitleChange: (String) -> Unit,
     onCustomVoiceModelChange: (String) -> Unit,
     onVoiceSamplePicked: (Uri) -> Unit,
@@ -117,6 +125,12 @@ fun SettingsScreen(
     val teacher = uiState.teacher
     val voiceBusy = !uiState.teacherLoaded || uiState.teacherSaving || uiState.avatarImporting ||
         uiState.voiceCloning || uiState.voiceSampleImporting
+    val externalEndpointReady = ExternalTtsEndpoint.resolve(teacher.externalTtsBaseUrl) != null
+    val speechConfigReady = when {
+        teacher.usesCustomVoice -> teacher.customVoiceId.isNotBlank()
+        teacher.usesExternalVoice -> externalEndpointReady
+        else -> true
+    }
     LaunchedEffect(uiState.voiceSample?.path) {
         voiceConsent = false
     }
@@ -252,7 +266,7 @@ fun SettingsScreen(
         Text("老师形象与声音", fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = Ink)
         Spacer(Modifier.height(6.dp))
         Text(
-            "自定义老师的名字、头像、教学风格和声音；修改后会自动保存，未完成的克隆不会覆盖当前音色。",
+            "自定义老师的名字、头像、教学风格和声音；修改后会自动保存，未配置完整的远程音色不会覆盖当前语音。",
             color = Muted,
             fontSize = 13.sp,
             lineHeight = 20.sp,
@@ -408,22 +422,29 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = !teacher.usesCustomVoice,
+                        selected = teacher.voiceMode == TeacherVoiceModes.SYSTEM,
                         onClick = { onTeacherVoiceModeChange(TeacherVoiceModes.SYSTEM) },
                         enabled = !voiceBusy,
-                        label = { Text("手机语音") },
+                        label = { Text("手机语音", fontSize = 12.sp) },
                         modifier = Modifier.weight(1f),
                     )
                     FilterChip(
                         selected = teacher.usesCustomVoice,
                         onClick = { onTeacherVoiceModeChange(TeacherVoiceModes.CUSTOM) },
                         enabled = !voiceBusy,
-                        label = { Text("自定义音色") },
+                        label = { Text("自定义音色", fontSize = 12.sp) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilterChip(
+                        selected = teacher.usesExternalVoice,
+                        onClick = { onTeacherVoiceModeChange(TeacherVoiceModes.EXTERNAL) },
+                        enabled = !voiceBusy,
+                        label = { Text("通用 TTS", fontSize = 12.sp) },
                         modifier = Modifier.weight(1f),
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                if (!teacher.usesCustomVoice) {
+                if (teacher.voiceMode == TeacherVoiceModes.SYSTEM) {
                     Text(
                         "使用手机系统自带的文字转语音，不上传朗读文字。不同手机可用的中文语音不同。",
                         color = Muted,
@@ -465,7 +486,7 @@ fun SettingsScreen(
                             lineHeight = 18.sp,
                         )
                     }
-                } else {
+                } else if (teacher.usesCustomVoice) {
                     Text(
                         "用你提供的录音克隆一个音色，再由 Fish Audio 在线朗读。录音和朗读文字会发送给 Fish Audio；使用时需要联网。",
                         color = Muted,
@@ -692,6 +713,118 @@ fun SettingsScreen(
                         fontSize = 11.sp,
                         lineHeight = 17.sp,
                     )
+                } else {
+                    Text(
+                        "通过任何兼容 OpenAI /audio/speech 的服务朗读，例如你自建的 TTS 或已获授权的音色服务。朗读文字会发送到该服务；是否收费取决于服务。",
+                        color = Muted,
+                        fontSize = 12.sp,
+                        lineHeight = 19.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = teacher.externalTtsBaseUrl,
+                        onValueChange = onExternalTtsBaseUrlChange,
+                        label = { Text("服务 Base URL") },
+                        placeholder = { Text("http://192.168.1.10:8880/v1") },
+                        singleLine = true,
+                        enabled = !voiceBusy,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        supportingText = {
+                            Text("会请求 地址/audio/speech；也可直接填写完整接口地址。")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (teacher.externalTtsBaseUrl.isNotBlank() && !externalEndpointReady) {
+                        Text(
+                            "地址无效：需以 http:// 或 https:// 开头，且不能带查询参数。",
+                            color = Color(0xFF9B4A00),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = teacher.externalTtsModel,
+                        onValueChange = onExternalTtsModelChange,
+                        label = { Text("模型（可选）") },
+                        placeholder = { Text("例如 tts-1；按服务文档填写") },
+                        singleLine = true,
+                        enabled = !voiceBusy,
+                        supportingText = { Text("留空时不会发送 model 字段。") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = teacher.externalTtsVoice,
+                        onValueChange = onExternalTtsVoiceChange,
+                        label = { Text("音色（可选）") },
+                        placeholder = { Text("例如 alloy；按服务文档填写") },
+                        singleLine = true,
+                        enabled = !voiceBusy,
+                        supportingText = { Text("服务要求音色 ID 时填写；留空时不会发送 voice 字段。") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = uiState.externalKeyInput,
+                        onValueChange = onExternalKeyChange,
+                        label = { Text("API Key（可选）") },
+                        placeholder = {
+                            Text(
+                                if (uiState.hasExternalKey) "已保存（不显示），输入新 Key 可替换"
+                                else "本地服务可留空",
+                            )
+                        },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        enabled = !voiceBusy,
+                        supportingText = {
+                            Text("仅作为 Authorization: Bearer 发送，使用 Android Keystore 加密保存；本地服务可留空。HTTP 会明文传输，建议仅在可信网络使用。")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (uiState.hasExternalKey) {
+                        TextButton(
+                            onClick = onClearExternalTtsKey,
+                            enabled = !voiceBusy,
+                            contentPadding = PaddingValues(0.dp),
+                        ) {
+                            Text("清除已保存的 Key", color = Muted)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("音频格式", color = Muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ExternalTtsFormats.all.forEach { format ->
+                            FilterChip(
+                                selected = teacher.externalTtsFormat == format.id,
+                                onClick = { onExternalTtsFormatChange(format.id) },
+                                enabled = !voiceBusy,
+                                label = { Text(format.label) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        ExternalTtsFormats.all
+                            .firstOrNull { it.id == teacher.externalTtsFormat }
+                            ?.description
+                            .orEmpty(),
+                        color = Muted,
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp,
+                    )
+                    if (!externalEndpointReady) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "填写有效地址后，通用 TTS 才会被自动启用并覆盖当前语音。",
+                            color = Muted,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 LabeledSlider(
@@ -715,6 +848,13 @@ fun SettingsScreen(
                         fontSize = 11.sp,
                         lineHeight = 17.sp,
                     )
+                } else if (teacher.usesExternalVoice) {
+                    Text(
+                        "音色和参数由服务决定；语速和音调在手机播放时调整。",
+                        color = Muted,
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp,
+                    )
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -722,10 +862,13 @@ fun SettingsScreen(
                         Text("自动朗读老师回复", color = Ink, fontSize = 14.sp)
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            if (teacher.usesCustomVoice) {
-                                "开启后，每条新回复会自动发给 Fish Audio 合成并朗读，可能产生费用或受免费额度限制；也可以点回复上的喇叭手动朗读。"
-                            } else {
-                                "开启后，课堂里每次回复完成会自动朗读；也可以点回复上的喇叭手动朗读。"
+                            when {
+                                teacher.usesCustomVoice ->
+                                    "开启后，每条新回复会自动发给 Fish Audio 合成并朗读，可能产生费用或受免费额度限制；也可以点回复上的喇叭手动朗读。"
+                                teacher.usesExternalVoice ->
+                                    "开启后，每条新回复会自动发给你配置的通用 TTS 服务合成并朗读，可能受服务限制；也可以点回复上的喇叭手动朗读。"
+                                else ->
+                                    "开启后，课堂里每次回复完成会自动朗读；也可以点回复上的喇叭手动朗读。"
                             },
                             color = Muted,
                             fontSize = 12.sp,
@@ -740,17 +883,21 @@ fun SettingsScreen(
                 }
                 if (speaker.busy) {
                     Spacer(Modifier.height(6.dp))
-                    Text("正在合成或播放自定义语音…", color = Accent, fontSize = 12.sp)
+                    Text("正在合成或播放语音…", color = Accent, fontSize = 12.sp)
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = {
                             val sample = "你好，我是${teacher.displayName}。${teacher.style.instruction}现在开始学习吧。"
-                            speaker.speak(sample, teacher, uiState.fishKeyInput)
+                            speaker.speak(
+                                sample,
+                                teacher,
+                                fishKeyOverride = uiState.fishKeyInput,
+                                externalKeyOverride = uiState.externalKeyInput,
+                            )
                         },
-                        enabled = !voiceBusy &&
-                            (!teacher.usesCustomVoice || teacher.customVoiceId.isNotBlank()),
+                        enabled = !voiceBusy && speechConfigReady,
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("试听")
@@ -773,7 +920,7 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "修改会自动保存；“保存老师设置”还会保存新填写的 Fish Audio API Key 并校验设置。",
+                    "修改会自动保存；“保存老师设置”还会保存新填写的 Fish Audio 或通用 TTS API Key 并校验设置。",
                     color = Muted,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
@@ -790,7 +937,7 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(24.dp))
         Text(
-            "模型供应商由你决定：任何兼容 OpenAI Chat Completions 与 /models 接口的服务都可以使用。",
+            "模型供应商由你决定：任何兼容 OpenAI Chat Completions 与 /models 接口的服务都可以使用；通用 TTS 兼容 /audio/speech 接口。",
             color = Muted,
             fontSize = 13.sp,
             lineHeight = 20.sp,

@@ -13,14 +13,22 @@ object TeacherDefaults {
     const val CUSTOM_VOICE_ID = ""
     const val CUSTOM_VOICE_TITLE = ""
     const val CUSTOM_VOICE_MODEL = FishAudioClient.MODEL_FREE
+    const val EXTERNAL_TTS_BASE_URL = ""
+    const val EXTERNAL_TTS_MODEL = ""
+    const val EXTERNAL_TTS_VOICE = ""
+    const val EXTERNAL_TTS_FORMAT = ExternalTtsFormats.MP3
 }
 
 object TeacherVoiceModes {
     const val SYSTEM = "system"
     const val CUSTOM = "custom"
+    const val EXTERNAL = "external"
 
-    fun normalize(value: String): String =
-        if (value.trim() == CUSTOM) CUSTOM else SYSTEM
+    fun normalize(value: String): String = when (value.trim()) {
+        CUSTOM -> CUSTOM
+        EXTERNAL -> EXTERNAL
+        else -> SYSTEM
+    }
 }
 
 data class TeacherStyle(
@@ -95,6 +103,10 @@ data class TeacherProfile(
     val customVoiceId: String = TeacherDefaults.CUSTOM_VOICE_ID,
     val customVoiceTitle: String = TeacherDefaults.CUSTOM_VOICE_TITLE,
     val customVoiceModel: String = TeacherDefaults.CUSTOM_VOICE_MODEL,
+    val externalTtsBaseUrl: String = TeacherDefaults.EXTERNAL_TTS_BASE_URL,
+    val externalTtsModel: String = TeacherDefaults.EXTERNAL_TTS_MODEL,
+    val externalTtsVoice: String = TeacherDefaults.EXTERNAL_TTS_VOICE,
+    val externalTtsFormat: String = TeacherDefaults.EXTERNAL_TTS_FORMAT,
 ) {
     val displayName: String
         get() = name.trim().replace(Regex("[\\r\\n]+"), " ").ifBlank { TeacherDefaults.NAME }.take(30)
@@ -110,6 +122,12 @@ data class TeacherProfile(
 
     val usesCustomVoice: Boolean
         get() = voiceMode == TeacherVoiceModes.CUSTOM
+
+    val usesExternalVoice: Boolean
+        get() = voiceMode == TeacherVoiceModes.EXTERNAL
+
+    val usesRemoteVoice: Boolean
+        get() = usesCustomVoice || usesExternalVoice
 
     fun normalized(): TeacherProfile = copy(
         name = displayName,
@@ -127,5 +145,9 @@ data class TeacherProfile(
         } else {
             FishAudioClient.MODEL_FREE
         },
+        externalTtsBaseUrl = externalTtsBaseUrl.trim().take(2048),
+        externalTtsModel = externalTtsModel.trim().take(200),
+        externalTtsVoice = externalTtsVoice.trim().take(200),
+        externalTtsFormat = ExternalTtsFormats.normalize(externalTtsFormat),
     )
 }

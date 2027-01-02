@@ -39,6 +39,8 @@ data class SettingsUiState(
     val avatarImporting: Boolean = false,
     val fishKeyInput: String = "",
     val hasFishKey: Boolean = false,
+    val externalKeyInput: String = "",
+    val hasExternalKey: Boolean = false,
     val voiceSample: VoiceSample? = null,
     val voiceSampleImporting: Boolean = false,
     val voiceCloning: Boolean = false,
@@ -49,6 +51,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val store = ProviderSettingsStore(app)
     private val teacherStore = TeacherSettingsStore(app)
     private val voiceKeyStore = CustomVoiceKeyStore(app)
+    private val externalKeyStore = ExternalTtsKeyStore(app)
     private val avatarStore = TeacherAvatarStore(app)
     private val voiceSamples = VoiceSampleStore(app)
     private val fishClient = FishAudioClient()
@@ -94,6 +97,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 // A newly available key may be what makes a selected custom
                 // voice usable; save that pending selection now.
                 scheduleTeacherAutoSave()
+            }
+        }
+        viewModelScope.launch {
+            externalKeyStore.hasApiKey.collect { hasKey ->
+                _uiState.update { it.copy(hasExternalKey = hasKey) }
             }
         }
     }
@@ -258,6 +266,26 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         _uiState.update { it.copy(fishKeyInput = value, voiceNotice = null) }
     }
 
+    fun onExternalKeyChange(value: String) {
+        _uiState.update { it.copy(externalKeyInput = value, voiceNotice = null) }
+    }
+
+    fun onExternalTtsBaseUrlChange(value: String) {
+        editTeacher { it.copy(externalTtsBaseUrl = value.take(2048)) }
+    }
+
+    fun onExternalTtsModelChange(value: String) {
+        editTeacher { it.copy(externalTtsModel = value.take(200)) }
+    }
+
+    fun onExternalTtsVoiceChange(value: String) {
+        editTeacher { it.copy(externalTtsVoice = value.take(200)) }
+    }
+
+    fun onExternalTtsFormatChange(format: String) {
+        editTeacher { it.copy(externalTtsFormat = ExternalTtsFormats.normalize(format)) }
+    }
+
     fun onCustomVoiceTitleChange(value: String) {
         editTeacher { it.copy(customVoiceTitle = value.take(40)) }
     }
@@ -412,6 +440,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (state.teacherSaving || state.voiceCloning || state.voiceSampleImporting || state.avatarImporting) return
         val draft = state.teacher.normalized()
         val typedKey = state.fishKeyInput.trim().takeIf { it.isNotEmpty() }
+        val typedExternalKey = state.externalKeyInput.trim().takeIf { it.isNotEmpty() }
         _uiState.update { it.copy(teacherSaving = true, teacherNotice = null) }
         viewModelScope.launch {
             val savedKey = readStoredFishKeyOrNull()
@@ -439,14 +468,28 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 return@launch
             }
+            if (draft.usesExternalVoice) {
+                val endpointError = ExternalTtsEndpoint.validationError(draft.externalTtsBaseUrl)
+                if (endpointError != null) {
+                    _uiState.update {
+                        it.copy(
+                            teacherSaving = false,
+                            teacherNotice = ConnectionTestResult(false, endpointError),
+                        )
+                    }
+                    return@launch
+                }
+            }
             try {
-                val saved = persistTeacherProfile(draft, typedKey)
+                val saved = persistTeacherProfile(draft, typedKey, typedExternalKey)
                 _uiState.update {
                     it.copy(
                         teacher = saved,
                         teacherSaving = false,
                         fishKeyInput = "",
+                        externalKeyInput = "",
                         hasFishKey = it.hasFishKey || typedKey != null,
+                        hasExternalKey = it.hasExternalKey || typedExternalKey != null,
                         voiceNotice = null,
                         teacherNotice = ConnectionTestResult(true, "老师设置已保存"),
                     )
@@ -487,6 +530,37 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                         voiceNotice = ConnectionTestResult(
                             false,
                             "清除 Fish Audio API Key 失败",
+                            e.message,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearExternalTtsKey() {
+        if (_uiState.value.voiceCloning || _uiState.value.teacherSaving) return
+        viewModelScope.launch {
+            try {
+                externalKeyStore.clear()
+                _uiState.update {
+                    it.copy(
+                        externalKeyInput = "",
+                        hasExternalKey = false,
+                        voiceNotice = ConnectionTestResult(
+                            true,
+                            "已清除通用 TTS API Key；如果服务需要鉴权，请重新填写或切换语音",
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        voiceNotice = ConnectionTestResult(
+                            false,
+                            "清除通用 TTS API Key 失败",
                             e.message,
                         ),
                     )
@@ -566,17 +640,22 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun persistTeacherProfile(
         profile: TeacherProfile,
         fishApiKey: String?,
+        externalTtsApiKey: String? = null,
     ): TeacherProfile = teacherWriteMutex.withLock {
-        persistTeacherProfileLocked(profile, fishApiKey)
+        persistTeacherProfileLocked(profile, fishApiKey, externalTtsApiKey)
     }
 
     private suspend fun persistTeacherProfileLocked(
         profile: TeacherProfile,
         fishApiKey: String?,
+        externalTtsApiKey: String? = null,
     ): TeacherProfile = withContext(NonCancellable) {
         val clean = profile.normalized()
         if (fishApiKey != null) {
             voiceKeyStore.save(fishApiKey)
+        }
+        if (externalTtsApiKey != null) {
+            externalKeyStore.save(externalTtsApiKey)
         }
         teacherStore.save(clean)
         val previousAvatar = persistedTeacher.avatarImage

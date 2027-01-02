@@ -42,6 +42,14 @@ class TeacherSettingsStore(private val context: Context) {
                 customVoiceId = prefs[Keys.CUSTOM_VOICE_ID] ?: TeacherDefaults.CUSTOM_VOICE_ID,
                 customVoiceTitle = prefs[Keys.CUSTOM_VOICE_TITLE] ?: TeacherDefaults.CUSTOM_VOICE_TITLE,
                 customVoiceModel = prefs[Keys.CUSTOM_VOICE_MODEL] ?: TeacherDefaults.CUSTOM_VOICE_MODEL,
+                externalTtsBaseUrl = prefs[Keys.EXTERNAL_TTS_BASE_URL]
+                    ?: TeacherDefaults.EXTERNAL_TTS_BASE_URL,
+                externalTtsModel = prefs[Keys.EXTERNAL_TTS_MODEL]
+                    ?: TeacherDefaults.EXTERNAL_TTS_MODEL,
+                externalTtsVoice = prefs[Keys.EXTERNAL_TTS_VOICE]
+                    ?: TeacherDefaults.EXTERNAL_TTS_VOICE,
+                externalTtsFormat = prefs[Keys.EXTERNAL_TTS_FORMAT]
+                    ?: TeacherDefaults.EXTERNAL_TTS_FORMAT,
             ).normalized()
         }
 
@@ -61,6 +69,10 @@ class TeacherSettingsStore(private val context: Context) {
             prefs[Keys.CUSTOM_VOICE_ID] = clean.customVoiceId
             prefs[Keys.CUSTOM_VOICE_TITLE] = clean.customVoiceTitle
             prefs[Keys.CUSTOM_VOICE_MODEL] = clean.customVoiceModel
+            prefs[Keys.EXTERNAL_TTS_BASE_URL] = clean.externalTtsBaseUrl
+            prefs[Keys.EXTERNAL_TTS_MODEL] = clean.externalTtsModel
+            prefs[Keys.EXTERNAL_TTS_VOICE] = clean.externalTtsVoice
+            prefs[Keys.EXTERNAL_TTS_FORMAT] = clean.externalTtsFormat
         }
     }
 
@@ -78,5 +90,9 @@ class TeacherSettingsStore(private val context: Context) {
         val CUSTOM_VOICE_ID = stringPreferencesKey("teacher_custom_voice_id")
         val CUSTOM_VOICE_TITLE = stringPreferencesKey("teacher_custom_voice_title")
         val CUSTOM_VOICE_MODEL = stringPreferencesKey("teacher_custom_voice_model")
+        val EXTERNAL_TTS_BASE_URL = stringPreferencesKey("teacher_external_tts_base_url")
+        val EXTERNAL_TTS_MODEL = stringPreferencesKey("teacher_external_tts_model")
+        val EXTERNAL_TTS_VOICE = stringPreferencesKey("teacher_external_tts_voice")
+        val EXTERNAL_TTS_FORMAT = stringPreferencesKey("teacher_external_tts_format")
     }
 }

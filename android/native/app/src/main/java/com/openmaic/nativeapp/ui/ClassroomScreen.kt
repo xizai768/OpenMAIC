@@ -87,6 +87,10 @@ fun ClassroomScreen(
         teacher.voiceMode,
         teacher.customVoiceId,
         teacher.customVoiceModel,
+        teacher.externalTtsBaseUrl,
+        teacher.externalTtsModel,
+        teacher.externalTtsVoice,
+        teacher.externalTtsFormat,
     ) {
         if (!classroom.loaded) return@LaunchedEffect
         val latest = classroom.messages.lastOrNull { it.role == "assistant" }
@@ -169,7 +173,7 @@ fun ClassroomScreen(
         }
         if (speaker.busy) {
             Spacer(Modifier.height(4.dp))
-            Text("正在合成或播放自定义语音…", color = Accent, fontSize = 12.sp)
+            Text("正在合成或播放语音…", color = Accent, fontSize = 12.sp)
         }
         Spacer(Modifier.height(6.dp))
         LazyColumn(

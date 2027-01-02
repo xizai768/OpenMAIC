@@ -119,4 +119,93 @@ class TeacherAutoSaveTest {
         assertEquals("voice-new", saved.customVoiceId)
         assertEquals("我的声音", saved.customVoiceTitle)
     }
+
+    @Test
+    fun savesCompletedGenericTtsConfigAsActive() {
+        val persisted = TeacherProfile(voiceRate = 1.0f)
+        val draft = persisted.copy(
+            name = "小明老师",
+            voiceMode = TeacherVoiceModes.EXTERNAL,
+            externalTtsBaseUrl = "http://192.168.1.10:8880/v1",
+            externalTtsModel = "tts-1",
+            externalTtsVoice = "alloy",
+            externalTtsFormat = "wav",
+            voiceRate = 1.2f,
+        )
+
+        val saved = TeacherAutoSave.prepare(draft, persisted, hasFishKey = false)
+
+        assertEquals("小明老师", saved.name)
+        assertTrue(saved.usesExternalVoice)
+        assertEquals("http://192.168.1.10:8880/v1", saved.externalTtsBaseUrl)
+        assertEquals("tts-1", saved.externalTtsModel)
+        assertEquals("alloy", saved.externalTtsVoice)
+        assertEquals("wav", saved.externalTtsFormat)
+        assertEquals(1.2f, saved.voiceRate)
+    }
+
+    @Test
+    fun invalidGenericTtsUrlDoesNotReplaceCurrentVoice() {
+        val persisted = TeacherProfile()
+        val draft = persisted.copy(
+            name = "小明老师",
+            voiceMode = TeacherVoiceModes.EXTERNAL,
+            externalTtsBaseUrl = "not-a-url",
+            externalTtsModel = "tts-1",
+        )
+
+        val saved = TeacherAutoSave.prepare(draft, persisted, hasFishKey = false)
+
+        assertEquals("小明老师", saved.name)
+        assertEquals(TeacherVoiceModes.SYSTEM, saved.voiceMode)
+        assertEquals("tts-1", saved.externalTtsModel)
+    }
+
+    @Test
+    fun invalidGenericTtsEditKeepsPreviousEndpointActive() {
+        val persisted = TeacherProfile(
+            voiceMode = TeacherVoiceModes.EXTERNAL,
+            externalTtsBaseUrl = "http://old.example:8880/v1",
+            externalTtsModel = "old-model",
+            externalTtsVoice = "old-voice",
+            externalTtsFormat = "wav",
+        )
+        val draft = persisted.copy(
+            name = "改名",
+            externalTtsBaseUrl = "",
+            externalTtsModel = "new-model",
+            externalTtsVoice = "new-voice",
+            externalTtsFormat = "mp3",
+        )
+
+        val saved = TeacherAutoSave.prepare(draft, persisted, hasFishKey = false)
+
+        assertEquals("改名", saved.name)
+        assertTrue(saved.usesExternalVoice)
+        assertEquals("http://old.example:8880/v1", saved.externalTtsBaseUrl)
+        assertEquals("old-model", saved.externalTtsModel)
+        assertEquals("old-voice", saved.externalTtsVoice)
+        assertEquals("wav", saved.externalTtsFormat)
+    }
+
+    @Test
+    fun incompleteCloneKeepsActiveGenericTtsVoice() {
+        val persisted = TeacherProfile(
+            voiceMode = TeacherVoiceModes.EXTERNAL,
+            externalTtsBaseUrl = "http://localhost:8880/v1",
+            externalTtsModel = "tts-1",
+            externalTtsVoice = "alloy",
+        )
+        val draft = persisted.copy(
+            voiceMode = TeacherVoiceModes.CUSTOM,
+            customVoiceId = "",
+        )
+
+        val saved = TeacherAutoSave.prepare(draft, persisted, hasFishKey = false)
+
+        assertTrue(saved.usesExternalVoice)
+        assertEquals("http://localhost:8880/v1", saved.externalTtsBaseUrl)
+        assertEquals("tts-1", saved.externalTtsModel)
+        assertEquals("alloy", saved.externalTtsVoice)
+    }
 }
