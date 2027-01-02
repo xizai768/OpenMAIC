@@ -17,6 +17,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ fun CourseDetailScreen(
     course: CourseWithChapters,
     onBack: () -> Unit,
     onStartClassroom: () -> Unit,
+    onStartPractice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -60,13 +62,21 @@ fun CourseDetailScreen(
             fontSize = 13.sp,
         )
         Spacer(Modifier.height(14.dp))
-        Button(
-            onClick = onStartClassroom,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                if (course.course.currentChapterIndex > 0) "继续上课" else "开始上课",
-            )
+        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onStartClassroom,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    if (course.course.currentChapterIndex > 0) "继续上课" else "开始上课",
+                )
+            }
+            OutlinedButton(
+                onClick = onStartPractice,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("做本章练习")
+            }
         }
         if (course.course.topic.isNotBlank()) {
             Spacer(Modifier.height(14.dp))

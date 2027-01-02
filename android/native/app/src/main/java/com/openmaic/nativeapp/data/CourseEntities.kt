@@ -71,3 +71,33 @@ data class ClassroomMessageEntity(
     val content: String,
     val createdAt: Long,
 )
+
+@Entity(
+    tableName = "exercises",
+    foreignKeys = [
+        ForeignKey(
+            entity = CourseEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["courseId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("courseId")],
+)
+data class ExerciseEntity(
+    @PrimaryKey val id: String,
+    val courseId: String,
+    val chapterIndex: Int,
+    val orderIndex: Int,
+    val type: String,
+    val question: String,
+    val options: List<String>,
+    val answerIndex: Int,
+    val referenceAnswer: String,
+    val explanation: String,
+    val createdAt: Long,
+    val userAnswer: String? = null,
+    val correct: Boolean? = null,
+    val feedback: String? = null,
+    val answeredAt: Long? = null,
+)

@@ -9,8 +9,8 @@ import androidx.room.TypeConverters
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [CourseEntity::class, ChapterEntity::class, ClassroomMessageEntity::class],
-    version = 2,
+    entities = [CourseEntity::class, ChapterEntity::class, ClassroomMessageEntity::class, ExerciseEntity::class],
+    version = 3,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -38,6 +38,25 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `exercises` (" +
+                        "`id` TEXT NOT NULL, `courseId` TEXT NOT NULL, `chapterIndex` INTEGER NOT NULL, " +
+                        "`orderIndex` INTEGER NOT NULL, `type` TEXT NOT NULL, `question` TEXT NOT NULL, " +
+                        "`options` TEXT NOT NULL, `answerIndex` INTEGER NOT NULL, " +
+                        "`referenceAnswer` TEXT NOT NULL, `explanation` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `userAnswer` TEXT, `correct` INTEGER, " +
+                        "`feedback` TEXT, `answeredAt` INTEGER, PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`courseId`) REFERENCES `courses`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_exercises_courseId` ON `exercises` (`courseId`)",
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -47,7 +66,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "openmaic.db",
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }

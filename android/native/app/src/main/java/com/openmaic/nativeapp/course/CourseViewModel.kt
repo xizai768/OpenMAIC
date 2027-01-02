@@ -8,6 +8,7 @@ import com.openmaic.nativeapp.data.ClassroomMessageEntity
 import com.openmaic.nativeapp.data.CourseRepository
 import com.openmaic.nativeapp.data.CourseSummary
 import com.openmaic.nativeapp.data.CourseWithChapters
+import com.openmaic.nativeapp.data.ExerciseEntity
 import com.openmaic.nativeapp.provider.ChatMessage
 import com.openmaic.nativeapp.provider.OpenAiCompatibleClient
 import com.openmaic.nativeapp.provider.ProviderRequestException
@@ -30,6 +31,16 @@ data class ClassroomState(
     val error: String? = null,
 )
 
+data class PracticeState(
+    val chapterIndex: Int = 0,
+    val exercises: List<ExerciseEntity> = emptyList(),
+    val currentIndex: Int = 0,
+    val generating: Boolean = false,
+    val grading: Boolean = false,
+    val generationError: String? = null,
+    val gradingError: String? = null,
+)
+
 data class CourseUiState(
     val courses: List<CourseSummary> = emptyList(),
     val providerReady: Boolean = false,
@@ -41,6 +52,7 @@ data class CourseUiState(
     val createError: String? = null,
     val selectedCourse: CourseWithChapters? = null,
     val classroom: ClassroomState? = null,
+    val practice: PracticeState? = null,
 ) {
     companion object {
         val LEVELS = listOf("基础", "进阶", "挑战")
@@ -52,6 +64,8 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
     private val providerStore = ProviderSettingsStore(app)
     private val generator = CourseGenerator()
     private val chatClient = OpenAiCompatibleClient()
+    private val exerciseGenerator = ExerciseGenerator(chatClient)
+    private val answerGrader = AnswerGrader(chatClient)
 
     private val _uiState = MutableStateFlow(CourseUiState())
     val uiState: StateFlow<CourseUiState> = _uiState.asStateFlow()
@@ -61,6 +75,10 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
     private var classroomJob: Job? = null
     private var streamJob: Job? = null
     private var autoStartKey: String? = null
+    private var practiceJob: Job? = null
+    private var practiceInitJob: Job? = null
+    private var practiceGenJob: Job? = null
+    private var practiceGradeJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -116,7 +134,8 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
         detailJob?.cancel()
         detailJob = null
         closeClassroomJobs()
-        _uiState.update { it.copy(selectedCourse = null, classroom = null) }
+        closePracticeJobs()
+        _uiState.update { it.copy(selectedCourse = null, classroom = null, practice = null) }
     }
 
     fun generate() {
@@ -365,6 +384,232 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                         error = e.message ?: "生成失败，请稍后再试",
                     ),
                 )
+            }
+        }
+    }
+
+    fun openPractice() {
+        val course = _uiState.value.selectedCourse ?: return
+        val chapters = course.chapters.sortedBy { it.orderIndex }
+        if (chapters.isEmpty()) return
+        val index = course.course.currentChapterIndex.coerceIn(0, chapters.size - 1)
+        closePracticeJobs()
+        _uiState.update { it.copy(practice = PracticeState(chapterIndex = index)) }
+        observePractice(course, index)
+    }
+
+    fun closePractice() {
+        closePracticeJobs()
+        _uiState.update { it.copy(practice = null) }
+    }
+
+    fun regenerateExercises() {
+        val course = _uiState.value.selectedCourse ?: return
+        val practice = _uiState.value.practice ?: return
+        generateExercises(course, practice.chapterIndex)
+    }
+
+    fun nextExercise() {
+        val practice = _uiState.value.practice ?: return
+        val current = practice.exercises.getOrNull(practice.currentIndex) ?: return
+        if (current.userAnswer == null) return
+        _uiState.update { state ->
+            val p = state.practice
+            if (p == null) state
+            else state.copy(
+                practice = p.copy(
+                    currentIndex = (p.currentIndex + 1).coerceAtMost(p.exercises.size),
+                    gradingError = null,
+                ),
+            )
+        }
+    }
+
+    fun submitChoice(exercise: ExerciseEntity, selectedIndex: Int) {
+        val practice = _uiState.value.practice ?: return
+        if (practice.grading || exercise.userAnswer != null) return
+        if (selectedIndex !in exercise.options.indices) return
+        val correct = selectedIndex == exercise.answerIndex
+        viewModelScope.launch {
+            runCatching {
+                repository.saveAnswer(
+                    exerciseId = exercise.id,
+                    userAnswer = exercise.options[selectedIndex],
+                    correct = correct,
+                    feedback = null,
+                )
+            }.onFailure { error ->
+                _uiState.update { state ->
+                    val p = state.practice
+                    if (p == null) state
+                    else state.copy(
+                        practice = p.copy(gradingError = error.message ?: "保存答案失败"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun submitShort(exercise: ExerciseEntity, answer: String) {
+        val text = answer.trim()
+        if (text.isEmpty()) return
+        val practice = _uiState.value.practice ?: return
+        if (practice.grading || exercise.userAnswer != null) return
+        _uiState.update { state ->
+            val p = state.practice
+            if (p == null) state
+            else state.copy(practice = p.copy(grading = true, gradingError = null))
+        }
+        practiceGradeJob?.cancel()
+        practiceGradeJob = viewModelScope.launch {
+            try {
+                val stored = providerStore.settings.first()
+                val apiKey = providerStore.readApiKey()
+                if (stored.baseUrl.isBlank() || stored.model.isBlank() || apiKey.isNullOrBlank()) {
+                    throw ProviderRequestException("请先在「设置」里配置 Base URL、模型名称和 API Key")
+                }
+                val grade = answerGrader.grade(
+                    baseUrl = stored.baseUrl,
+                    model = stored.model,
+                    apiKey = apiKey,
+                    question = exercise.question,
+                    referenceAnswer = exercise.referenceAnswer,
+                    learnerAnswer = text,
+                )
+                repository.saveAnswer(
+                    exerciseId = exercise.id,
+                    userAnswer = text,
+                    correct = grade.correct,
+                    feedback = grade.feedback.ifEmpty { null },
+                )
+                _uiState.update { state ->
+                    val p = state.practice
+                    if (p == null) state
+                    else state.copy(practice = p.copy(grading = false, gradingError = null))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { state ->
+                    val p = state.practice
+                    if (p == null) state
+                    else state.copy(
+                        practice = p.copy(
+                            grading = false,
+                            gradingError = e.message ?: "批改失败，请重试",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun closePracticeJobs() {
+        practiceJob?.cancel()
+        practiceJob = null
+        practiceInitJob?.cancel()
+        practiceInitJob = null
+        practiceGenJob?.cancel()
+        practiceGenJob = null
+        practiceGradeJob?.cancel()
+        practiceGradeJob = null
+    }
+
+    private fun observePractice(course: CourseWithChapters, chapterIndex: Int) {
+        practiceJob?.cancel()
+        val courseId = course.course.id
+        practiceJob = viewModelScope.launch {
+            repository.observeExercises(courseId, chapterIndex).collect { list ->
+                val state = _uiState.value
+                val p = state.practice
+                if (p == null || p.chapterIndex != chapterIndex) return@collect
+                _uiState.update { s ->
+                    val c = s.practice
+                    if (c == null || c.chapterIndex != chapterIndex) s
+                    else s.copy(practice = c.copy(exercises = list))
+                }
+            }
+        }
+        practiceInitJob?.cancel()
+        practiceInitJob = viewModelScope.launch {
+            val list = runCatching { repository.getExercises(courseId, chapterIndex) }
+                .getOrDefault(emptyList())
+            val state = _uiState.value
+            val p = state.practice
+            if (p == null || p.chapterIndex != chapterIndex) return@launch
+            val firstUnanswered = list.indexOfFirst { it.userAnswer == null }
+            _uiState.update { s ->
+                val c = s.practice
+                if (c == null || c.chapterIndex != chapterIndex) s
+                else s.copy(
+                    practice = c.copy(
+                        exercises = list,
+                        currentIndex = if (firstUnanswered < 0) list.size else firstUnanswered,
+                    ),
+                )
+            }
+            if (list.isEmpty()) {
+                generateExercises(course, chapterIndex)
+            }
+        }
+    }
+
+    private fun generateExercises(course: CourseWithChapters, chapterIndex: Int) {
+        val current = _uiState.value.practice ?: return
+        if (current.chapterIndex != chapterIndex || current.generating) return
+        _uiState.update { state ->
+            val p = state.practice
+            if (p == null || p.chapterIndex != chapterIndex) state
+            else state.copy(practice = p.copy(generating = true, generationError = null))
+        }
+        practiceGenJob?.cancel()
+        practiceGenJob = viewModelScope.launch {
+            try {
+                val chapters = course.chapters.sortedBy { it.orderIndex }
+                val chapter = chapters.getOrNull(chapterIndex)
+                    ?: throw ProviderRequestException("章节不存在，请返回课程重新进入")
+                val stored = providerStore.settings.first()
+                val apiKey = providerStore.readApiKey()
+                if (stored.baseUrl.isBlank() || stored.model.isBlank() || apiKey.isNullOrBlank()) {
+                    throw ProviderRequestException("请先在「设置」里配置 Base URL、模型名称和 API Key")
+                }
+                val items = exerciseGenerator.generate(
+                    baseUrl = stored.baseUrl,
+                    model = stored.model,
+                    apiKey = apiKey,
+                    course = course.course,
+                    chapter = chapter,
+                    chapterIndex = chapterIndex,
+                )
+                repository.replaceExercises(course.course.id, chapterIndex, items)
+                val list = repository.getExercises(course.course.id, chapterIndex)
+                _uiState.update { state ->
+                    val p = state.practice
+                    if (p == null || p.chapterIndex != chapterIndex) state
+                    else state.copy(
+                        practice = p.copy(
+                            exercises = list,
+                            currentIndex = 0,
+                            generating = false,
+                            grading = false,
+                            generationError = null,
+                            gradingError = null,
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { state ->
+                    val p = state.practice
+                    if (p == null || p.chapterIndex != chapterIndex) state
+                    else state.copy(
+                        practice = p.copy(
+                            generating = false,
+                            generationError = e.message ?: "出题失败，请稍后再试",
+                        ),
+                    )
+                }
             }
         }
     }

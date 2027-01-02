@@ -42,6 +42,7 @@ import com.openmaic.nativeapp.ui.CreateCourseScreen
 import com.openmaic.nativeapp.ui.HomeScreen
 import com.openmaic.nativeapp.ui.Ink
 import com.openmaic.nativeapp.ui.LibraryScreen
+import com.openmaic.nativeapp.ui.PracticeScreen
 import com.openmaic.nativeapp.ui.SettingsScreen
 
 class MainActivity : ComponentActivity() {
@@ -73,10 +74,12 @@ private fun OpenMaicApp() {
     val tabs = listOf("学习空间", "课程库", "设置")
     val showingCourse = courseState.selectedCourse != null
     val showingClassroom = showingCourse && courseState.classroom != null
+    val showingPractice = showingCourse && courseState.practice != null
     val showingCreate = selected == 0 && courseState.creating && !showingCourse
 
-    BackHandler(enabled = showingClassroom || showingCourse || showingCreate) {
+    BackHandler(enabled = showingPractice || showingClassroom || showingCourse || showingCreate) {
         when {
+            showingPractice -> courseViewModel.closePractice()
             showingClassroom -> courseViewModel.closeClassroom()
             showingCourse -> courseViewModel.closeCourse()
             else -> courseViewModel.closeCreate()
@@ -127,6 +130,16 @@ private fun OpenMaicApp() {
             )
             Spacer(Modifier.height(8.dp))
             when {
+                showingPractice -> PracticeScreen(
+                    course = courseState.selectedCourse!!,
+                    practice = courseState.practice!!,
+                    onBack = courseViewModel::closePractice,
+                    onGenerate = courseViewModel::regenerateExercises,
+                    onNext = courseViewModel::nextExercise,
+                    onSubmitChoice = courseViewModel::submitChoice,
+                    onSubmitShort = courseViewModel::submitShort,
+                )
+
                 showingClassroom -> ClassroomScreen(
                     course = courseState.selectedCourse!!,
                     classroom = courseState.classroom!!,
@@ -141,6 +154,7 @@ private fun OpenMaicApp() {
                     course = courseState.selectedCourse!!,
                     onBack = courseViewModel::closeCourse,
                     onStartClassroom = courseViewModel::openClassroom,
+                    onStartPractice = courseViewModel::openPractice,
                 )
 
                 showingCreate -> CreateCourseScreen(

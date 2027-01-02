@@ -45,4 +45,34 @@ interface CourseDao {
 
     @Query("UPDATE courses SET updatedAt = :updatedAt WHERE id = :courseId")
     suspend fun touchCourse(courseId: String, updatedAt: Long)
+
+    @Query(
+        "SELECT * FROM exercises WHERE courseId = :courseId AND chapterIndex = :chapterIndex " +
+            "ORDER BY orderIndex ASC, id ASC",
+    )
+    fun observeExercises(courseId: String, chapterIndex: Int): Flow<List<ExerciseEntity>>
+
+    @Query(
+        "SELECT * FROM exercises WHERE courseId = :courseId AND chapterIndex = :chapterIndex " +
+            "ORDER BY orderIndex ASC, id ASC",
+    )
+    suspend fun getExercisesOnce(courseId: String, chapterIndex: Int): List<ExerciseEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertExercises(exercises: List<ExerciseEntity>)
+
+    @Query("DELETE FROM exercises WHERE courseId = :courseId AND chapterIndex = :chapterIndex")
+    suspend fun deleteExercises(courseId: String, chapterIndex: Int)
+
+    @Query(
+        "UPDATE exercises SET userAnswer = :userAnswer, correct = :correct, feedback = :feedback, " +
+            "answeredAt = :answeredAt WHERE id = :exerciseId",
+    )
+    suspend fun updateExerciseAnswer(
+        exerciseId: String,
+        userAnswer: String,
+        correct: Boolean,
+        feedback: String?,
+        answeredAt: Long,
+    )
 }
