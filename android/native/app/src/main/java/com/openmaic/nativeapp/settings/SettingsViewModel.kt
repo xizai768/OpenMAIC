@@ -34,7 +34,6 @@ data class SettingsUiState(
     val hasApiKey: Boolean = false,
     val testing: Boolean = false,
     val saving: Boolean = false,
-    val modelDeleting: Boolean = false,
     val result: ConnectionTestResult? = null,
     val teacher: TeacherProfile = TeacherProfile(),
     val teacherLoaded: Boolean = false,
@@ -48,7 +47,6 @@ data class SettingsUiState(
     val voiceSample: VoiceSample? = null,
     val voiceSampleImporting: Boolean = false,
     val voiceCloning: Boolean = false,
-    val voiceDeleting: Boolean = false,
     val voiceNotice: ConnectionTestResult? = null,
 )
 
@@ -145,7 +143,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun save() {
         val state = _uiState.value
-        if (state.saving || state.modelDeleting) return
+        if (state.saving) return
         _uiState.update { it.copy(saving = true) }
         val newKey = state.apiKeyInput.trim().takeIf { it.isNotEmpty() }
         viewModelScope.launch {
@@ -173,7 +171,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun testConnection() {
         val state = _uiState.value
-        if (state.testing || state.modelDeleting) return
+        if (state.testing) return
         _uiState.update { it.copy(testing = true, result = null) }
         viewModelScope.launch {
             val key = state.apiKeyInput.trim().takeIf { it.isNotEmpty() }
@@ -188,7 +186,6 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearApiKey() {
-        if (_uiState.value.modelDeleting) return
         viewModelScope.launch {
             runCatching { store.clearApiKey() }
                 .onSuccess {
@@ -204,39 +201,6 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(result = ConnectionTestResult(false, "清除失败", error.message))
                     }
                 }
-        }
-    }
-
-    fun deleteModelConfig() {
-        val state = _uiState.value
-        if (state.modelDeleting || state.saving || state.testing) return
-        val hasConfig = state.baseUrl.isNotBlank() || state.model.isNotBlank() ||
-            state.hasApiKey || state.apiKeyInput.isNotBlank()
-        if (!hasConfig) return
-        _uiState.update { it.copy(modelDeleting = true, result = null) }
-        viewModelScope.launch {
-            try {
-                store.clear()
-                _uiState.update {
-                    it.copy(
-                        baseUrl = "",
-                        model = "",
-                        apiKeyInput = "",
-                        hasApiKey = false,
-                        modelDeleting = false,
-                        result = ConnectionTestResult(true, "已删除模型配置和保存的 API Key"),
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        modelDeleting = false,
-                        result = ConnectionTestResult(false, "删除模型配置失败", e.message),
-                    )
-                }
-            }
         }
     }
 
@@ -260,7 +224,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onTeacherAvatarPicked(uri: Uri) {
-        if (_uiState.value.avatarImporting || _uiState.value.voiceDeleting || !_uiState.value.teacherLoaded) return
+        if (_uiState.value.avatarImporting || !_uiState.value.teacherLoaded) return
         _uiState.update { it.copy(avatarImporting = true, teacherNotice = null) }
         viewModelScope.launch {
             runCatching { avatarStore.import(uri) }
@@ -395,9 +359,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun cloneCustomVoice() {
         val state = _uiState.value
         if (!state.teacherLoaded) return
-        if (state.voiceCloning || state.voiceDeleting || state.voiceSampleImporting ||
-            state.teacherSaving || state.avatarImporting
-        ) return
+        if (state.voiceCloning || state.voiceSampleImporting || state.teacherSaving || state.avatarImporting) return
         val sample = state.voiceSample
         if (sample == null) {
             _uiState.update {
@@ -498,9 +460,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun saveTeacher() {
         val state = _uiState.value
         if (!state.teacherLoaded) return
-        if (state.teacherSaving || state.voiceCloning || state.voiceDeleting ||
-            state.voiceSampleImporting || state.avatarImporting
-        ) return
+        if (state.teacherSaving || state.voiceCloning || state.voiceSampleImporting || state.avatarImporting) return
         val draft = state.teacher.normalized()
         val typedKey = state.fishKeyInput.trim().takeIf { it.isNotEmpty() }
         val typedExternalKey = state.externalKeyInput.trim().takeIf { it.isNotEmpty() }
@@ -571,7 +531,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearFishKey() {
-        if (_uiState.value.voiceCloning || _uiState.value.voiceDeleting) return
+        if (_uiState.value.voiceCloning) return
         viewModelScope.launch {
             try {
                 voiceKeyStore.clear()
@@ -602,7 +562,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearExternalTtsKey() {
-        if (_uiState.value.voiceCloning || _uiState.value.voiceDeleting || _uiState.value.teacherSaving) return
+        if (_uiState.value.voiceCloning || _uiState.value.teacherSaving) return
         viewModelScope.launch {
             try {
                 externalKeyStore.clear()
@@ -628,151 +588,6 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                         ),
                     )
                 }
-            }
-        }
-    }
-
-    fun deleteCustomVoice() {
-        val state = _uiState.value
-        if (!state.teacherLoaded || state.voiceDeleting || state.voiceCloning ||
-            state.teacherSaving || state.voiceSampleImporting || state.avatarImporting
-        ) return
-        val voiceId = state.teacher.customVoiceId.trim()
-        if (voiceId.isEmpty()) return
-        val typedKey = state.fishKeyInput.trim().takeIf { it.isNotEmpty() }
-        teacherAutoSaveJob?.cancel()
-        _uiState.update { it.copy(voiceDeleting = true, voiceNotice = null, teacherNotice = null) }
-        viewModelScope.launch {
-            var remoteDeleted = false
-            try {
-                val key = typedKey ?: readStoredFishKeyOrNull()
-                if (!key.isNullOrBlank()) {
-                    fishClient.deleteVoice(key, voiceId)
-                    remoteDeleted = true
-                }
-                val previous = _uiState.value.teacher
-                val target = TeacherConfigDeletion.deleteCustomVoice(previous)
-                _uiState.update { it.copy(teacher = target) }
-                try {
-                    persistTeacherProfile(target, fishApiKey = null)
-                    _uiState.update {
-                        it.copy(
-                            voiceDeleting = false,
-                            teacherNotice = null,
-                            voiceNotice = ConnectionTestResult(
-                                true,
-                                if (remoteDeleted) {
-                                    "已删除自定义音色并切换回手机语音"
-                                } else {
-                                    "已删除本机保存的自定义音色并切换回手机语音；Fish Audio 账户中的音色模型未删除（没有可用的 API Key）"
-                                },
-                            ),
-                        )
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    _uiState.update {
-                        it.copy(
-                            teacher = previous,
-                            voiceDeleting = false,
-                            voiceNotice = ConnectionTestResult(
-                                false,
-                                if (remoteDeleted) {
-                                    "Fish Audio 音色已删除，但本机设置保存失败，请重试"
-                                } else {
-                                    "删除自定义音色失败，请重试"
-                                },
-                                e.message,
-                            ),
-                        )
-                    }
-                    scheduleTeacherAutoSave()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        voiceDeleting = false,
-                        voiceNotice = ConnectionTestResult(
-                            false,
-                            "删除自定义音色失败，本机保存的音色未改动",
-                            (e as? VoiceServiceException)?.detail ?: e.message,
-                        ),
-                    )
-                }
-                scheduleTeacherAutoSave()
-            }
-        }
-    }
-
-    fun deleteExternalTtsConfig() {
-        val state = _uiState.value
-        if (!state.teacherLoaded || state.voiceDeleting || state.voiceCloning ||
-            state.teacherSaving || state.voiceSampleImporting || state.avatarImporting
-        ) return
-        val hasConfig = state.teacher.externalTtsBaseUrl.isNotBlank() ||
-            state.teacher.externalTtsModel.isNotBlank() ||
-            state.teacher.externalTtsVoice.isNotBlank() ||
-            state.teacher.externalTtsFormat != TeacherDefaults.EXTERNAL_TTS_FORMAT ||
-            state.teacher.usesExternalVoice ||
-            state.hasExternalKey || state.externalKeyInput.isNotBlank()
-        if (!hasConfig) return
-        teacherAutoSaveJob?.cancel()
-        _uiState.update { it.copy(voiceDeleting = true, voiceNotice = null, teacherNotice = null) }
-        viewModelScope.launch {
-            try {
-                externalKeyStore.clear()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        voiceDeleting = false,
-                        voiceNotice = ConnectionTestResult(false, "删除通用 TTS 配置失败", e.message),
-                    )
-                }
-                scheduleTeacherAutoSave()
-                return@launch
-            }
-            val previous = _uiState.value.teacher
-            val target = TeacherConfigDeletion.deleteExternalVoice(previous)
-            _uiState.update {
-                it.copy(
-                    teacher = target,
-                    externalKeyInput = "",
-                    hasExternalKey = false,
-                )
-            }
-            try {
-                val saved = persistTeacherProfile(target, fishApiKey = null)
-                _uiState.update {
-                    it.copy(
-                        teacher = saved,
-                        voiceDeleting = false,
-                        teacherNotice = null,
-                        voiceNotice = ConnectionTestResult(
-                            true,
-                            "已删除通用 TTS 配置和保存的 API Key，并切换回手机语音",
-                        ),
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        teacher = previous,
-                        voiceDeleting = false,
-                        voiceNotice = ConnectionTestResult(
-                            false,
-                            "API Key 已清除，但删除通用 TTS 配置失败，请重试",
-                            e.message,
-                        ),
-                    )
-                }
-                scheduleTeacherAutoSave()
             }
         }
     }

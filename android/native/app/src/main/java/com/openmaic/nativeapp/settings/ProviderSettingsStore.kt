@@ -66,14 +66,6 @@ class ProviderSettingsStore(private val context: Context) {
         dataStore.edit { it.remove(Keys.API_KEY_ENC) }
     }
 
-    suspend fun clear() = withContext(Dispatchers.IO) {
-        dataStore.edit { prefs ->
-            prefs.remove(Keys.BASE_URL)
-            prefs.remove(Keys.MODEL)
-            prefs.remove(Keys.API_KEY_ENC)
-        }
-    }
-
     private object Keys {
         val BASE_URL = stringPreferencesKey("base_url")
         val MODEL = stringPreferencesKey("model")

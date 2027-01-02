@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Button
@@ -30,6 +31,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,8 +55,12 @@ fun CourseDetailScreen(
     onToggleFavorite: (Boolean) -> Unit,
     onImportMaterials: (List<Uri>) -> Unit,
     onDeleteMaterial: (String) -> Unit,
+    deletingCourse: Boolean = false,
+    deleteError: String? = null,
+    onDeleteCourse: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var showDeleteDialog by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
@@ -73,6 +82,16 @@ fun CourseDetailScreen(
                     if (course.course.favorite) Icons.Default.Star else Icons.Default.StarBorder,
                     contentDescription = if (course.course.favorite) "取消收藏" else "收藏课程",
                     tint = if (course.course.favorite) Accent else Muted,
+                )
+            }
+            IconButton(
+                onClick = { showDeleteDialog = true },
+                enabled = !deletingCourse,
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "删除课程",
+                    tint = Color(0xFFB3261E),
                 )
             }
         }
@@ -101,6 +120,12 @@ fun CourseDetailScreen(
             fontSize = 13.sp,
         )
         Spacer(Modifier.height(14.dp))
+        deleteError?.let { message ->
+            if (message.isNotBlank()) {
+                ErrorNotice(message)
+                Spacer(Modifier.height(12.dp))
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onStartClassroom,
@@ -237,6 +262,17 @@ fun CourseDetailScreen(
         Spacer(Modifier.height(8.dp))
         Text("进入课堂后，AI 老师会按章节讲解、提问，并针对你的回答给出反馈。", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
+    }
+    if (showDeleteDialog) {
+        DeleteCourseDialog(
+            courseTitle = course.course.title,
+            deleting = deletingCourse,
+            onConfirm = {
+                showDeleteDialog = false
+                onDeleteCourse()
+            },
+            onDismiss = { showDeleteDialog = false },
+        )
     }
 }
 

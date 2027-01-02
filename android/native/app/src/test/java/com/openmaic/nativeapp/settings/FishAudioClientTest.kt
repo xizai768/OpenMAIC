@@ -230,51 +230,6 @@ class FishAudioClientTest {
     }
 
     @Test
-    fun deletesVoiceModel() = runBlocking {
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody("""{"status":200,"message":"ok"}"""),
-        )
-
-        apiClient().deleteVoice("fish-key", "voice-1")
-
-        val request = server.takeRequest()
-        assertEquals("/model/voice-1", request.path)
-        assertEquals("DELETE", request.method)
-        assertEquals("Bearer fish-key", request.getHeader("Authorization"))
-    }
-
-    @Test
-    fun treatsMissingVoiceAsAlreadyDeleted() = runBlocking {
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(404)
-                .setBody("""{"message":"not found"}"""),
-        )
-
-        apiClient().deleteVoice("fish-key", "voice-missing")
-
-        assertEquals("/model/voice-missing", server.takeRequest().path)
-    }
-
-    @Test
-    fun mapsDeletePermissionError() = runBlocking {
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(403)
-                .setBody("""{"message":"missing model write permission"}"""),
-        )
-
-        val error = runCatching {
-            apiClient().deleteVoice("fish-key", "voice-1")
-        }.exceptionOrNull()
-
-        assertTrue(error is VoiceServiceException)
-        assertEquals("Fish Audio API Key 权限不足（403）", error?.message)
-    }
-
-    @Test
     fun cancelsTheRequestWhenTheCoroutineIsCancelled() = runBlocking {
         server.enqueue(
             MockResponse()

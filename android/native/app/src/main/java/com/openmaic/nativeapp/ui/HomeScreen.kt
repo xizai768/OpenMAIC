@@ -2,6 +2,7 @@ package com.openmaic.nativeapp.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,16 +18,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,8 +55,12 @@ fun HomeScreen(
     onCourseClick: (String) -> Unit,
     onToggleFavorite: (String, Boolean) -> Unit,
     onGoSettings: () -> Unit,
+    deletingCourseId: String? = null,
+    deleteError: String? = null,
+    onDeleteCourse: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var pendingDelete by remember { mutableStateOf<CourseSummary?>(null) }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -122,6 +135,12 @@ fun HomeScreen(
             }
         }
         Spacer(Modifier.height(18.dp))
+        deleteError?.let { message ->
+            if (message.isNotBlank()) {
+                ErrorNotice(message)
+                Spacer(Modifier.height(12.dp))
+            }
+        }
         Text("最近学习", fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Ink)
         Spacer(Modifier.height(10.dp))
         if (courses.isEmpty()) {
@@ -135,11 +154,24 @@ fun HomeScreen(
                         onToggleFavorite = {
                             onToggleFavorite(summary.course.id, !summary.course.favorite)
                         },
+                        onDelete = { pendingDelete = summary },
+                        deleting = deletingCourseId == summary.course.id,
                     )
                 }
             }
         }
         Spacer(Modifier.height(18.dp))
+    }
+    pendingDelete?.let { summary ->
+        DeleteCourseDialog(
+            courseTitle = summary.course.title,
+            deleting = deletingCourseId == summary.course.id,
+            onConfirm = {
+                pendingDelete = null
+                onDeleteCourse(summary.course.id)
+            },
+            onDismiss = { pendingDelete = null },
+        )
     }
 }
 
@@ -148,7 +180,10 @@ internal fun CourseCard(
     summary: CourseSummary,
     onClick: () -> Unit,
     onToggleFavorite: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+    deleting: Boolean = false,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -177,6 +212,42 @@ internal fun CourseCard(
                             tint = if (summary.course.favorite) Accent else Muted,
                             modifier = Modifier.size(19.dp),
                         )
+                    }
+                }
+                if (onDelete != null) {
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            enabled = !deleting,
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = "课程操作",
+                                tint = Muted,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("删除课程", color = Color(0xFFB3261E)) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = null,
+                                        tint = Color(0xFFB3261E),
+                                    )
+                                },
+                                enabled = !deleting,
+                                onClick = {
+                                    menuExpanded = false
+                                    onDelete()
+                                },
+                            )
+                        }
                     }
                 }
             }

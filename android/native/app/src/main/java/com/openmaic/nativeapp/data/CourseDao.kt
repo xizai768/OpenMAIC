@@ -70,6 +70,21 @@ interface CourseDao {
     @Query("DELETE FROM materials WHERE id = :materialId")
     suspend fun deleteMaterial(materialId: String)
 
+    @Query("DELETE FROM classroom_messages WHERE courseId = :courseId")
+    suspend fun deleteMessagesForCourse(courseId: String)
+
+    @Query("DELETE FROM exercises WHERE courseId = :courseId")
+    suspend fun deleteExercisesForCourse(courseId: String)
+
+    @Query("DELETE FROM materials WHERE courseId = :courseId")
+    suspend fun deleteMaterialsForCourse(courseId: String)
+
+    @Query("DELETE FROM chapters WHERE courseId = :courseId")
+    suspend fun deleteChaptersForCourse(courseId: String)
+
+    @Query("DELETE FROM courses WHERE id = :courseId")
+    suspend fun deleteCourse(courseId: String)
+
     @Query(
         "SELECT * FROM exercises WHERE courseId = :courseId AND chapterIndex = :chapterIndex " +
             "ORDER BY orderIndex ASC, id ASC",

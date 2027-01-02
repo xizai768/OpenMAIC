@@ -79,6 +79,16 @@ class CourseRepository(private val db: AppDatabase) {
         dao.deleteMaterial(materialId)
     }
 
+    suspend fun deleteCourse(courseId: String) {
+        db.withTransaction {
+            dao.deleteMessagesForCourse(courseId)
+            dao.deleteExercisesForCourse(courseId)
+            dao.deleteMaterialsForCourse(courseId)
+            dao.deleteChaptersForCourse(courseId)
+            dao.deleteCourse(courseId)
+        }
+    }
+
     fun observeExercises(courseId: String, chapterIndex: Int): Flow<List<ExerciseEntity>> =
         dao.observeExercises(courseId, chapterIndex)
 

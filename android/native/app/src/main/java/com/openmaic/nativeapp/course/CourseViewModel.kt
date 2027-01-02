@@ -81,6 +81,8 @@ data class CourseUiState(
     val courseMaterialError: String? = null,
     val favoriteMessages: List<FavoriteMessageRow> = emptyList(),
     val favoriteError: String? = null,
+    val deletingCourseId: String? = null,
+    val courseDeleteError: String? = null,
 ) {
     companion object {
         val LEVELS = listOf("基础", "进阶", "挑战")
@@ -138,7 +140,7 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openCreate() {
-        _uiState.update { it.copy(creating = true, createError = null) }
+        _uiState.update { it.copy(creating = true, createError = null, courseDeleteError = null) }
     }
 
     fun closeCreate() {
@@ -251,6 +253,7 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openCourse(id: String) {
         detailJob?.cancel()
+        _uiState.update { it.copy(courseDeleteError = null) }
         detailJob = viewModelScope.launch {
             repository.observeCourse(id).collect { course ->
                 _uiState.update { it.copy(selectedCourse = course) }
@@ -278,6 +281,7 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                 practice = null,
                 courseMaterialImporting = false,
                 courseMaterialError = null,
+                courseDeleteError = null,
             )
         }
     }
@@ -311,6 +315,51 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(favoriteError = error.message ?: "收藏保存失败，请重试")
                     }
                 }
+        }
+    }
+
+    fun deleteCourse(courseId: String) {
+        if (_uiState.value.deletingCourseId != null) return
+        _uiState.update { it.copy(deletingCourseId = courseId, courseDeleteError = null) }
+        viewModelScope.launch {
+            try {
+                if (_uiState.value.selectedCourse?.course?.id == courseId) {
+                    detailJob?.cancel()
+                    detailJob = null
+                    courseMaterialJob?.cancel()
+                    courseMaterialJob = null
+                    closeClassroomJobs()
+                    closePracticeJobs()
+                }
+                repository.deleteCourse(courseId)
+                _uiState.update { state ->
+                    if (state.selectedCourse?.course?.id == courseId) {
+                        state.copy(
+                            selectedCourse = null,
+                            classroom = null,
+                            practice = null,
+                            courseMaterialImporting = false,
+                            courseMaterialError = null,
+                            deletingCourseId = null,
+                            courseDeleteError = null,
+                        )
+                    } else {
+                        state.copy(
+                            deletingCourseId = null,
+                            courseDeleteError = null,
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        deletingCourseId = null,
+                        courseDeleteError = e.message ?: "删除课程失败，请重试",
+                    )
+                }
+            }
         }
     }
 

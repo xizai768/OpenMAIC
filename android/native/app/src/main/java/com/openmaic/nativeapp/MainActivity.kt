@@ -188,6 +188,11 @@ private fun OpenMaicApp() {
                     },
                     onImportMaterials = courseViewModel::importCourseMaterials,
                     onDeleteMaterial = courseViewModel::deleteCourseMaterial,
+                    deletingCourse = courseState.deletingCourseId == courseState.selectedCourse!!.course.id,
+                    deleteError = courseState.courseDeleteError,
+                    onDeleteCourse = {
+                        courseViewModel.deleteCourse(courseState.selectedCourse!!.course.id)
+                    },
                 )
 
                 showingCreate -> CreateCourseScreen(
@@ -221,12 +226,18 @@ private fun OpenMaicApp() {
                     onCourseClick = courseViewModel::openCourse,
                     onToggleFavorite = courseViewModel::toggleCourseFavorite,
                     onGoSettings = { selected = 3 },
+                    deletingCourseId = courseState.deletingCourseId,
+                    deleteError = courseState.courseDeleteError,
+                    onDeleteCourse = courseViewModel::deleteCourse,
                 )
 
                 selected == 1 -> LibraryScreen(
                     courses = courseState.courses,
                     onCourseClick = courseViewModel::openCourse,
                     onToggleFavorite = courseViewModel::toggleCourseFavorite,
+                    deletingCourseId = courseState.deletingCourseId,
+                    deleteError = courseState.courseDeleteError,
+                    onDeleteCourse = courseViewModel::deleteCourse,
                 )
 
                 selected == 2 -> FavoritesScreen(
@@ -237,6 +248,9 @@ private fun OpenMaicApp() {
                     onOpenMessage = courseViewModel::openFavoriteMessage,
                     onToggleCourseFavorite = courseViewModel::toggleCourseFavorite,
                     onToggleMessageFavorite = courseViewModel::toggleMessageFavorite,
+                    deletingCourseId = courseState.deletingCourseId,
+                    deleteError = courseState.courseDeleteError,
+                    onDeleteCourse = courseViewModel::deleteCourse,
                 )
 
                 else -> SettingsScreen(
@@ -247,7 +261,6 @@ private fun OpenMaicApp() {
                     onSave = settingsViewModel::save,
                     onTest = settingsViewModel::testConnection,
                     onClearApiKey = settingsViewModel::clearApiKey,
-                    onDeleteModelConfig = settingsViewModel::deleteModelConfig,
                     onTeacherNameChange = settingsViewModel::onTeacherNameChange,
                     onTeacherStyleChange = settingsViewModel::onTeacherStyleChange,
                     onTeacherCustomPromptChange = settingsViewModel::onTeacherCustomPromptChange,
@@ -266,14 +279,12 @@ private fun OpenMaicApp() {
                     onExternalTtsFormatChange = settingsViewModel::onExternalTtsFormatChange,
                     onExternalKeyChange = settingsViewModel::onExternalKeyChange,
                     onClearExternalTtsKey = settingsViewModel::clearExternalTtsKey,
-                    onDeleteExternalTts = settingsViewModel::deleteExternalTtsConfig,
                     onCustomVoiceTitleChange = settingsViewModel::onCustomVoiceTitleChange,
                     onCustomVoiceModelChange = settingsViewModel::onCustomVoiceModelChange,
                     onVoiceSamplePicked = settingsViewModel::onVoiceSamplePicked,
                     onVoiceSampleCleared = settingsViewModel::onVoiceSampleCleared,
                     onCloneVoice = settingsViewModel::cloneCustomVoice,
                     onClearFishKey = settingsViewModel::clearFishKey,
-                    onDeleteCustomVoice = settingsViewModel::deleteCustomVoice,
                     onSaveTeacher = settingsViewModel::saveTeacher,
                 )
             }

@@ -23,6 +23,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -42,8 +46,12 @@ fun FavoritesScreen(
     onOpenMessage: (String, Int) -> Unit,
     onToggleCourseFavorite: (String, Boolean) -> Unit,
     onToggleMessageFavorite: (String, Boolean) -> Unit,
+    deletingCourseId: String? = null,
+    deleteError: String? = null,
+    onDeleteCourse: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var pendingDelete by remember { mutableStateOf<CourseSummary?>(null) }
     val favoriteCourses = courses.filter { it.course.favorite }
     Column(
         modifier = modifier
@@ -69,6 +77,12 @@ fun FavoritesScreen(
             }
             Spacer(Modifier.height(12.dp))
         }
+        deleteError?.let { message ->
+            if (message.isNotBlank()) {
+                ErrorNotice(message)
+                Spacer(Modifier.height(12.dp))
+            }
+        }
         if (favoriteCourses.isEmpty() && messages.isEmpty()) {
             EmptyState("还没有收藏。在课程详情、课程卡片或老师的课堂回复上点星标，就会出现在这里。")
             Spacer(Modifier.height(18.dp))
@@ -85,6 +99,8 @@ fun FavoritesScreen(
                         onToggleFavorite = {
                             onToggleCourseFavorite(summary.course.id, !summary.course.favorite)
                         },
+                        onDelete = { pendingDelete = summary },
+                        deleting = deletingCourseId == summary.course.id,
                     )
                 }
             }
@@ -108,6 +124,17 @@ fun FavoritesScreen(
             }
         }
         Spacer(Modifier.height(18.dp))
+    }
+    pendingDelete?.let { summary ->
+        DeleteCourseDialog(
+            courseTitle = summary.course.title,
+            deleting = deletingCourseId == summary.course.id,
+            onConfirm = {
+                pendingDelete = null
+                onDeleteCourse(summary.course.id)
+            },
+            onDismiss = { pendingDelete = null },
+        )
     }
 }
 

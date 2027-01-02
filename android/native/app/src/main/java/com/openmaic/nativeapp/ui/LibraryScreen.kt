@@ -26,9 +26,13 @@ fun LibraryScreen(
     courses: List<CourseSummary>,
     onCourseClick: (String) -> Unit,
     onToggleFavorite: (String, Boolean) -> Unit,
+    deletingCourseId: String? = null,
+    deleteError: String? = null,
+    onDeleteCourse: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showFavoritesOnly by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<CourseSummary?>(null) }
     val visible = if (showFavoritesOnly) courses.filter { it.course.favorite } else courses
     Column(
         modifier = modifier
@@ -52,6 +56,12 @@ fun LibraryScreen(
             )
         }
         Spacer(Modifier.height(12.dp))
+        deleteError?.let { message ->
+            if (message.isNotBlank()) {
+                ErrorNotice(message)
+                Spacer(Modifier.height(12.dp))
+            }
+        }
         if (courses.isEmpty()) {
             EmptyState("课程生成后会保存在本机，并出现在这里。")
         } else if (visible.isEmpty()) {
@@ -65,10 +75,23 @@ fun LibraryScreen(
                         onToggleFavorite = {
                             onToggleFavorite(summary.course.id, !summary.course.favorite)
                         },
+                        onDelete = { pendingDelete = summary },
+                        deleting = deletingCourseId == summary.course.id,
                     )
                 }
             }
         }
         Spacer(Modifier.height(18.dp))
+    }
+    pendingDelete?.let { summary ->
+        DeleteCourseDialog(
+            courseTitle = summary.course.title,
+            deleting = deletingCourseId == summary.course.id,
+            onConfirm = {
+                pendingDelete = null
+                onDeleteCourse(summary.course.id)
+            },
+            onDismiss = { pendingDelete = null },
+        )
     }
 }
