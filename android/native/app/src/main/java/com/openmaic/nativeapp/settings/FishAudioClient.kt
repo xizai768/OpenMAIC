@@ -206,6 +206,71 @@ class FishAudioClient(
         }
     }
 
+    /**
+     * Streams MP3 bytes as Fish Audio generates them, so playback can start
+     * before the whole clip has been produced. The low-latency mode and a
+     * smaller first chunk reduce time-to-first-audio; on s3-pro-free the
+     * server accepts them and streams at balanced latency.
+     */
+    suspend fun streamSpeech(
+        apiKey: String,
+        text: String,
+        voiceId: String,
+        model: String = MODEL_FREE,
+        onAudio: (ByteArray) -> Unit,
+    ) {
+        val key = requireKey(apiKey)
+        val cleanText = text.trim()
+        if (cleanText.isEmpty()) return
+        if (voiceId.isBlank()) throw VoiceServiceException("还没有可用的自定义音色")
+        if (cleanText.toByteArray(Charsets.UTF_8).size > MAX_TTS_BYTES) {
+            throw VoiceServiceException("这段文字太长，无法一次朗读")
+        }
+        val payload = json.encodeToString(
+            StreamTtsRequest(
+                text = cleanText,
+                referenceId = voiceId.trim(),
+                format = "mp3",
+                chunkLength = STREAM_CHUNK_LENGTH,
+                latency = STREAM_LATENCY,
+            ),
+        )
+        val request = Request.Builder()
+            .url("$base/v1/tts")
+            .header("Authorization", "Bearer $key")
+            .header("Content-Type", "application/json")
+            .header("Accept", "audio/*")
+            .header("model", normalizeModel(model))
+            .header("User-Agent", USER_AGENT)
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        awaitCall(request) { response ->
+            if (!response.isSuccessful) {
+                val errorBody = response.body?.bytes() ?: ByteArray(0)
+                throw failure(response.code, errorBody.toString(Charsets.UTF_8))
+            }
+            val contentType = response.header("Content-Type").orEmpty().lowercase()
+            val body = response.body ?: throw VoiceServiceException("Fish Audio 没有返回音频")
+            if (contentType.contains("json") || contentType.startsWith("text/")) {
+                throw failureFromBody(body.bytes().toString(Charsets.UTF_8))
+            }
+            val input = body.byteStream()
+            val buffer = ByteArray(16 * 1024)
+            var received = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count == 0) continue
+                if (received == 0 && buffer[0] == '{'.code.toByte()) {
+                    throw failureFromBody(String(buffer, 0, count, Charsets.UTF_8))
+                }
+                received += count
+                onAudio(buffer.copyOf(count))
+            }
+            if (received == 0) throw VoiceServiceException("Fish Audio 没有返回音频")
+        }
+    }
+
     private suspend fun <T> executeJson(request: Request, parse: (String) -> T): T =
         awaitCall(request) { response ->
             val body = response.body?.string().orEmpty()
@@ -352,6 +417,15 @@ class FishAudioClient(
         val format: String,
     )
 
+    @Serializable
+    private data class StreamTtsRequest(
+        val text: String,
+        @SerialName("reference_id") val referenceId: String,
+        val format: String,
+        @SerialName("chunk_length") val chunkLength: Int,
+        val latency: String,
+    )
+
     companion object {
         const val DEFAULT_BASE_URL = "https://api.fish.audio"
         const val MODEL_FREE = "s3-pro-free"
@@ -362,6 +436,8 @@ class FishAudioClient(
         private const val CLONE_WAIT_MS = 35_000L
         private const val POLL_INTERVAL_MS = 1_500L
         private const val MAX_TTS_BYTES = 250_000
+        private const val STREAM_CHUNK_LENGTH = 100
+        private const val STREAM_LATENCY = "low"
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private val json = Json {
             ignoreUnknownKeys = true

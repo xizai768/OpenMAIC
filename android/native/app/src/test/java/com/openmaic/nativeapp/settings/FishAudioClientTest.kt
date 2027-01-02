@@ -14,8 +14,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class FishAudioClientTest {
     private lateinit var server: MockWebServer
@@ -85,6 +87,63 @@ class FishAudioClientTest {
         )
 
         assertEquals("s3-pro", server.takeRequest().getHeader("model"))
+    }
+
+    @Test
+    fun streamsTtsAudioWithLowLatencySettings() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "audio/mpeg")
+                .setBody("ID3streamed-audio"),
+        )
+        val audio = ByteArrayOutputStream()
+        val callbacks = AtomicInteger(0)
+
+        apiClient().streamSpeech(
+            apiKey = "fish-key",
+            text = "你好",
+            voiceId = "voice-1",
+            model = FishAudioClient.MODEL_FREE,
+        ) { chunk ->
+            callbacks.incrementAndGet()
+            audio.write(chunk)
+        }
+
+        assertEquals("ID3streamed-audio", audio.toString("UTF-8"))
+        assertTrue(callbacks.get() >= 1)
+        val request = server.takeRequest()
+        assertEquals("/v1/tts", request.path)
+        assertEquals("POST", request.method)
+        assertEquals("Bearer fish-key", request.getHeader("Authorization"))
+        assertEquals("s3-pro-free", request.getHeader("model"))
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("\"text\":\"你好\""))
+        assertTrue(body.contains("\"reference_id\":\"voice-1\""))
+        assertTrue(body.contains("\"format\":\"mp3\""))
+        assertTrue(body.contains("\"chunk_length\":100"))
+        assertTrue(body.contains("\"latency\":\"low\""))
+    }
+
+    @Test
+    fun streamMapsJsonErrorBeforeDeliveringAudio() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"message":"voice not ready"}"""),
+        )
+        val callbacks = AtomicInteger(0)
+
+        val error = runCatching {
+            apiClient().streamSpeech("fish-key", "测试", "voice-1") {
+                callbacks.incrementAndGet()
+            }
+        }.exceptionOrNull()
+
+        assertTrue(error is VoiceServiceException)
+        assertTrue(error?.message.orEmpty().contains("错误响应"))
+        assertEquals(0, callbacks.get())
     }
 
     @Test

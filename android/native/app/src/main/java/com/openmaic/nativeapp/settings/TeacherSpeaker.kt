@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -45,6 +46,7 @@ class TeacherSpeaker(context: Context) {
     private var pending: SpeechRequest? = null
     private var remoteJob: Job? = null
     private var player: MediaPlayer? = null
+    private var streamSource: BufferedMediaDataSource? = null
     private var generation = 0L
 
     var ready by mutableStateOf(false)
@@ -180,13 +182,7 @@ class TeacherSpeaker(context: Context) {
                     return@launch
                 }
                 for (chunk in speechChunks) {
-                    val audio = fishClient.synthesize(key, chunk, voiceId, model)
-                    val file = writeTempAudio(audio, ExternalTtsFormats.MP3)
-                    try {
-                        playAudio(file, rate, pitch)
-                    } finally {
-                        file.delete()
-                    }
+                    playStreamingChunk(key, chunk, voiceId, model, rate, pitch)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -200,6 +196,36 @@ class TeacherSpeaker(context: Context) {
             }
         }
         return true
+    }
+
+    private suspend fun playStreamingChunk(
+        key: String,
+        text: String,
+        voiceId: String,
+        model: String,
+        speed: Float,
+        pitch: Float,
+    ) = coroutineScope {
+        val buffer = GrowingAudioBuffer()
+        val fetchJob = launch(Dispatchers.IO) {
+            try {
+                fishClient.streamSpeech(key, text, voiceId, model) { bytes ->
+                    buffer.append(bytes)
+                }
+                buffer.finish()
+            } catch (e: CancellationException) {
+                buffer.cancel()
+                throw e
+            } catch (e: Exception) {
+                buffer.fail(e)
+                throw e
+            }
+        }
+        try {
+            playStreamingAudio(buffer, speed, pitch)
+        } finally {
+            fetchJob.cancel()
+        }
     }
 
     private fun speakExternal(
@@ -299,12 +325,33 @@ class TeacherSpeaker(context: Context) {
     }
 
     private suspend fun playAudio(file: File, speed: Float, pitch: Float) =
+        playMedia(speed, pitch, stream = null, file = file)
+
+    private suspend fun playStreamingAudio(
+        buffer: GrowingAudioBuffer,
+        speed: Float,
+        pitch: Float,
+    ) = playMedia(
+        speed,
+        pitch,
+        stream = BufferedMediaDataSource(buffer),
+        file = null,
+    )
+
+    private suspend fun playMedia(
+        speed: Float,
+        pitch: Float,
+        stream: BufferedMediaDataSource?,
+        file: File?,
+    ) =
         suspendCancellableCoroutine<Unit> { continuation ->
             val player = MediaPlayer()
             val finished = AtomicBoolean(false)
 
             fun cleanUp() {
                 if (!finished.compareAndSet(false, true)) return
+                runCatching { stream?.close() }
+                if (streamSource === stream) streamSource = null
                 runCatching { player.reset() }
                 runCatching { player.release() }
                 if (this@TeacherSpeaker.player === player) this@TeacherSpeaker.player = null
@@ -312,6 +359,8 @@ class TeacherSpeaker(context: Context) {
 
             fun finish() {
                 if (!finished.compareAndSet(false, true)) return
+                runCatching { stream?.close() }
+                if (streamSource === stream) streamSource = null
                 runCatching { player.reset() }
                 runCatching { player.release() }
                 if (this@TeacherSpeaker.player === player) this@TeacherSpeaker.player = null
@@ -320,6 +369,8 @@ class TeacherSpeaker(context: Context) {
 
             fun fail(error: Exception) {
                 if (!finished.compareAndSet(false, true)) return
+                runCatching { stream?.close() }
+                if (streamSource === stream) streamSource = null
                 runCatching { player.reset() }
                 runCatching { player.release() }
                 if (this@TeacherSpeaker.player === player) this@TeacherSpeaker.player = null
@@ -327,8 +378,13 @@ class TeacherSpeaker(context: Context) {
             }
 
             this@TeacherSpeaker.player = player
+            if (stream != null) this@TeacherSpeaker.streamSource = stream
             try {
-                player.setDataSource(file.absolutePath)
+                if (stream != null) {
+                    player.setDataSource(stream)
+                } else {
+                    player.setDataSource(file?.absolutePath ?: throw IOException("没有找到语音文件"))
+                }
                 player.setOnPreparedListener { prepared ->
                     if (!continuation.isActive) {
                         cleanUp()
@@ -343,7 +399,15 @@ class TeacherSpeaker(context: Context) {
                 }
                 player.setOnCompletionListener { finish() }
                 player.setOnErrorListener { _, _, _ ->
-                    fail(IOException("语音播放失败"))
+                    val streamFailure = stream?.failureOrNull()
+                    fail(
+                        when (streamFailure) {
+                            is VoiceServiceException -> streamFailure
+                            is IOException -> streamFailure
+                            null -> IOException("语音播放失败")
+                            else -> IOException(streamFailure.message ?: "语音播放失败", streamFailure)
+                        },
+                    )
                     true
                 }
                 continuation.invokeOnCancellation { cleanUp() }
@@ -367,6 +431,8 @@ class TeacherSpeaker(context: Context) {
         generation++
         remoteJob?.cancel()
         remoteJob = null
+        runCatching { streamSource?.close() }
+        streamSource = null
         player?.let { active ->
             runCatching { active.stop() }
             runCatching { active.reset() }
