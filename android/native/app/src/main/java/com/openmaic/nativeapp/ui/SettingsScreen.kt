@@ -115,7 +115,7 @@ fun SettingsScreen(
     var lastVoiceNotice by remember { mutableStateOf(uiState.voiceNotice) }
     var lastTeacherNotice by remember { mutableStateOf(uiState.teacherNotice) }
     val teacher = uiState.teacher
-    val voiceBusy = uiState.teacherSaving || uiState.avatarImporting ||
+    val voiceBusy = !uiState.teacherLoaded || uiState.teacherSaving || uiState.avatarImporting ||
         uiState.voiceCloning || uiState.voiceSampleImporting
     LaunchedEffect(uiState.voiceSample?.path) {
         voiceConsent = false
@@ -251,7 +251,16 @@ fun SettingsScreen(
         Spacer(Modifier.height(26.dp))
         Text("老师形象与声音", fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = Ink)
         Spacer(Modifier.height(6.dp))
-        Text("自定义老师的名字、头像、教学风格和声音。", color = Muted, fontSize = 13.sp, lineHeight = 20.sp)
+        Text(
+            "自定义老师的名字、头像、教学风格和声音；修改后会自动保存，未完成的克隆不会覆盖当前音色。",
+            color = Muted,
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+        )
+        if (!uiState.teacherLoaded) {
+            Spacer(Modifier.height(8.dp))
+            Text("正在读取老师设置…", color = Accent, fontSize = 12.sp)
+        }
         Spacer(Modifier.height(12.dp))
         Card(
             colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -490,7 +499,7 @@ fun SettingsScreen(
                         singleLine = true,
                         enabled = !voiceBusy,
                         supportingText = {
-                            Text("使用 Android Keystore 加密保存；克隆成功时会自动保存，也可点“保存老师设置”。Scoped Key 需包含语音合成和音色模型权限。")
+                            Text("使用 Android Keystore 加密保存；填写后点“保存老师设置”或克隆成功时保存。Scoped Key 需包含语音合成和音色模型权限。")
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -762,6 +771,13 @@ fun SettingsScreen(
                         Text(if (uiState.teacherSaving) "保存中…" else "保存老师设置")
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "修改会自动保存；“保存老师设置”还会保存新填写的 Fish Audio API Key 并校验设置。",
+                    color = Muted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
             }
         }
         uiState.voiceNotice?.let { result ->

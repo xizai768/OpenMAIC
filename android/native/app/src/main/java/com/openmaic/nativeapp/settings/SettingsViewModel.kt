@@ -7,12 +7,21 @@ import androidx.lifecycle.viewModelScope
 import com.openmaic.nativeapp.provider.ConnectionTestResult
 import com.openmaic.nativeapp.provider.ModelConnectionTester
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 
 data class SettingsUiState(
@@ -24,6 +33,7 @@ data class SettingsUiState(
     val saving: Boolean = false,
     val result: ConnectionTestResult? = null,
     val teacher: TeacherProfile = TeacherProfile(),
+    val teacherLoaded: Boolean = false,
     val teacherSaving: Boolean = false,
     val teacherNotice: ConnectionTestResult? = null,
     val avatarImporting: Boolean = false,
@@ -44,6 +54,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val fishClient = FishAudioClient()
     private val tester = ModelConnectionTester()
     private var persistedTeacher = TeacherProfile()
+    private val teacherWriteMutex = Mutex()
+    private val teacherAutoSaveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var teacherAutoSaveJob: Job? = null
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -63,12 +76,24 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             teacherStore.settings.collect { stored ->
                 persistedTeacher = stored
-                _uiState.update { it.copy(teacher = stored) }
+                _uiState.update { state ->
+                    if (state.teacherLoaded) {
+                        // Later emissions come from our own writes. Keep the
+                        // editable draft so a background save cannot replace
+                        // text the user is still typing.
+                        state
+                    } else {
+                        state.copy(teacher = stored, teacherLoaded = true)
+                    }
+                }
             }
         }
         viewModelScope.launch {
             voiceKeyStore.hasApiKey.collect { hasKey ->
                 _uiState.update { it.copy(hasFishKey = hasKey) }
+                // A newly available key may be what makes a selected custom
+                // voice usable; save that pending selection now.
+                scheduleTeacherAutoSave()
             }
         }
     }
@@ -149,39 +174,26 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onTeacherNameChange(value: String) {
-        _uiState.update {
-            it.copy(teacher = it.teacher.copy(name = value.take(24)), teacherNotice = null)
-        }
+        editTeacher { it.copy(name = value.take(24)) }
     }
 
     fun onTeacherStyleChange(styleKey: String) {
-        _uiState.update {
-            it.copy(teacher = it.teacher.copy(styleKey = styleKey), teacherNotice = null)
-        }
+        editTeacher { it.copy(styleKey = styleKey) }
     }
 
     fun onTeacherCustomPromptChange(value: String) {
-        _uiState.update {
-            it.copy(
-                teacher = it.teacher.copy(customPrompt = value.take(200)),
-                teacherNotice = null,
-            )
-        }
+        editTeacher { it.copy(customPrompt = value.take(200)) }
     }
 
     fun onTeacherPresetChange(presetId: String) {
+        if (!_uiState.value.teacherLoaded) return
         val current = _uiState.value.teacher
         discardPendingAvatar(current.avatarImage)
-        _uiState.update {
-            it.copy(
-                teacher = it.teacher.copy(avatarPreset = presetId, avatarImage = ""),
-                teacherNotice = null,
-            )
-        }
+        editTeacher { it.copy(avatarPreset = presetId, avatarImage = "") }
     }
 
     fun onTeacherAvatarPicked(uri: Uri) {
-        if (_uiState.value.avatarImporting) return
+        if (_uiState.value.avatarImporting || !_uiState.value.teacherLoaded) return
         _uiState.update { it.copy(avatarImporting = true, teacherNotice = null) }
         viewModelScope.launch {
             runCatching { avatarStore.import(uri) }
@@ -194,9 +206,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             teacher = it.teacher.copy(avatarImage = name),
                             avatarImporting = false,
-                            teacherNotice = ConnectionTestResult(true, "已选择新头像，记得点保存"),
+                            teacherNotice = ConnectionTestResult(true, "已选择新头像，会自动保存"),
                         )
                     }
+                    scheduleTeacherAutoSave(delayMs = 0L)
                 }
                 .onFailure { error ->
                     _uiState.update {
@@ -213,47 +226,31 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onTeacherCustomAvatarRemoved() {
+        if (!_uiState.value.teacherLoaded) return
         val current = _uiState.value.teacher
         discardPendingAvatar(current.avatarImage)
-        _uiState.update {
-            it.copy(
-                teacher = it.teacher.copy(avatarImage = ""),
-                teacherNotice = null,
-            )
-        }
+        editTeacher { it.copy(avatarImage = "") }
     }
 
     fun onTeacherVoiceChange(voiceName: String) {
-        _uiState.update {
-            it.copy(teacher = it.teacher.copy(voiceName = voiceName), teacherNotice = null)
-        }
+        editTeacher { it.copy(voiceName = voiceName) }
     }
 
     fun onTeacherRateChange(value: Float) {
-        _uiState.update {
-            it.copy(teacher = it.teacher.copy(voiceRate = value), teacherNotice = null)
-        }
+        editTeacher { it.copy(voiceRate = value) }
     }
 
     fun onTeacherPitchChange(value: Float) {
-        _uiState.update {
-            it.copy(teacher = it.teacher.copy(voicePitch = value), teacherNotice = null)
-        }
+        editTeacher { it.copy(voicePitch = value) }
     }
 
     fun onTeacherAutoSpeakChange(value: Boolean) {
-        _uiState.update {
-            it.copy(teacher = it.teacher.copy(autoSpeak = value), teacherNotice = null)
-        }
+        editTeacher { it.copy(autoSpeak = value) }
     }
 
     fun onTeacherVoiceModeChange(mode: String) {
-        _uiState.update {
-            it.copy(
-                teacher = it.teacher.copy(voiceMode = TeacherVoiceModes.normalize(mode)),
-                teacherNotice = null,
-                voiceNotice = null,
-            )
+        editTeacher(clearVoiceNotice = true) {
+            it.copy(voiceMode = TeacherVoiceModes.normalize(mode))
         }
     }
 
@@ -262,12 +259,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onCustomVoiceTitleChange(value: String) {
-        _uiState.update {
-            it.copy(
-                teacher = it.teacher.copy(customVoiceTitle = value.take(40)),
-                teacherNotice = null,
-            )
-        }
+        editTeacher { it.copy(customVoiceTitle = value.take(40)) }
     }
 
     fun onCustomVoiceModelChange(model: String) {
@@ -276,12 +268,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             FishAudioClient.MODEL_FREE
         }
-        _uiState.update {
-            it.copy(
-                teacher = it.teacher.copy(customVoiceModel = normalized),
-                teacherNotice = null,
-            )
-        }
+        editTeacher { it.copy(customVoiceModel = normalized) }
     }
 
     fun onVoiceSamplePicked(uri: Uri) {
@@ -320,6 +307,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cloneCustomVoice() {
         val state = _uiState.value
+        if (!state.teacherLoaded) return
         if (state.voiceCloning || state.voiceSampleImporting || state.teacherSaving || state.avatarImporting) return
         val sample = state.voiceSample
         if (sample == null) {
@@ -361,6 +349,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                     customVoiceId = cloned.id,
                     customVoiceTitle = title,
                 ).normalized()
+                // Publish the new voice ID before writing it, so a pending
+                // background save can only write this draft, never an older one.
+                _uiState.update { it.copy(teacher = draft) }
                 var saveError: Exception? = null
                 try {
                     persistTeacherProfile(draft, typedKey)
@@ -417,6 +408,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveTeacher() {
         val state = _uiState.value
+        if (!state.teacherLoaded) return
         if (state.teacherSaving || state.voiceCloning || state.voiceSampleImporting || state.avatarImporting) return
         val draft = state.teacher.normalized()
         val typedKey = state.fishKeyInput.trim().takeIf { it.isNotEmpty() }
@@ -503,6 +495,68 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Persist pending teacher edits immediately, e.g. when the app goes to background. */
+    fun flushTeacherSettings() {
+        if (!_uiState.value.teacherLoaded) return
+        scheduleTeacherAutoSave(delayMs = 0L)
+    }
+
+    private fun editTeacher(
+        clearVoiceNotice: Boolean = false,
+        transform: (TeacherProfile) -> TeacherProfile,
+    ) {
+        if (!_uiState.value.teacherLoaded) return
+        _uiState.update { state ->
+            state.copy(
+                teacher = transform(state.teacher),
+                teacherNotice = null,
+                voiceNotice = if (clearVoiceNotice) null else state.voiceNotice,
+            )
+        }
+        scheduleTeacherAutoSave()
+    }
+
+    private fun scheduleTeacherAutoSave(delayMs: Long = TEACHER_AUTO_SAVE_DELAY_MS) {
+        if (!_uiState.value.teacherLoaded) return
+        teacherAutoSaveJob?.cancel()
+        teacherAutoSaveJob = teacherAutoSaveScope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            autoSaveTeacher()
+        }
+    }
+
+    private suspend fun autoSaveTeacher() {
+        try {
+            teacherWriteMutex.withLock {
+                val state = _uiState.value
+                if (!state.teacherLoaded) return@withLock
+                val target = TeacherAutoSave.prepare(
+                    draft = state.teacher,
+                    persisted = persistedTeacher,
+                    hasFishKey = state.hasFishKey,
+                )
+                if (target == persistedTeacher) return@withLock
+                persistTeacherProfileLocked(target, fishApiKey = null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.update { current ->
+                if (!current.teacherLoaded) {
+                    current
+                } else {
+                    current.copy(
+                        teacherNotice = ConnectionTestResult(
+                            false,
+                            "自动保存失败，请点“保存老师设置”重试",
+                            e.message,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     private fun discardPendingAvatar(name: String) {
         if (name.isNotBlank() && name != persistedTeacher.avatarImage) {
             avatarStore.delete(name)
@@ -512,7 +566,14 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun persistTeacherProfile(
         profile: TeacherProfile,
         fishApiKey: String?,
-    ): TeacherProfile {
+    ): TeacherProfile = teacherWriteMutex.withLock {
+        persistTeacherProfileLocked(profile, fishApiKey)
+    }
+
+    private suspend fun persistTeacherProfileLocked(
+        profile: TeacherProfile,
+        fishApiKey: String?,
+    ): TeacherProfile = withContext(NonCancellable) {
         val clean = profile.normalized()
         if (fishApiKey != null) {
             voiceKeyStore.save(fishApiKey)
@@ -523,7 +584,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             avatarStore.delete(previousAvatar)
         }
         persistedTeacher = clean
-        return clean
+        clean
     }
 
     private suspend fun readStoredFishKeyOrNull(): String? =
@@ -537,12 +598,17 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         val current = _uiState.value
-        if (current.teacher.avatarImage.isNotBlank() &&
-            current.teacher.avatarImage != persistedTeacher.avatarImage
-        ) {
-            avatarStore.delete(current.teacher.avatarImage)
+        if (current.teacherLoaded) {
+            // A pending avatar may be part of this final write, so do not
+            // delete it here; persistTeacherProfileLocked removes replaced
+            // avatars after the new profile is safely stored.
+            flushTeacherSettings()
         }
         current.voiceSample?.let { voiceSamples.delete(it.path) }
         super.onCleared()
+    }
+
+    private companion object {
+        const val TEACHER_AUTO_SAVE_DELAY_MS = 350L
     }
 }

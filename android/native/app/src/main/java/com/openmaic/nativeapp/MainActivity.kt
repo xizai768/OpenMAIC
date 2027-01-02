@@ -22,6 +22,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.openmaic.nativeapp.course.CourseViewModel
@@ -71,6 +75,16 @@ private fun OpenMaicApp() {
     var selected by remember { mutableIntStateOf(0) }
     val settingsViewModel: SettingsViewModel = viewModel()
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, settingsViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                settingsViewModel.flushTeacherSettings()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val courseViewModel: CourseViewModel = viewModel()
     val courseState by courseViewModel.uiState.collectAsStateWithLifecycle()
     val tabs = listOf("学习", "课程", "收藏", "设置")
@@ -98,6 +112,9 @@ private fun OpenMaicApp() {
                         onClick = {
                             if (showingCourse) courseViewModel.closeCourse()
                             if (index != 0) courseViewModel.closeCreate()
+                            if (selected == 3 && index != 3) {
+                                settingsViewModel.flushTeacherSettings()
+                            }
                             selected = index
                         },
                         icon = {
