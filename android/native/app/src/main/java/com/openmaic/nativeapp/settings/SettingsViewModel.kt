@@ -697,11 +697,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                         voiceDeleting = false,
                         voiceNotice = ConnectionTestResult(
                             false,
-                            e.message ?: "删除自定义音色失败，请稍后重试",
-                            (e as? VoiceServiceException)?.detail,
+                            "删除自定义音色失败，本机保存的音色未改动",
+                            (e as? VoiceServiceException)?.detail ?: e.message,
                         ),
                     )
                 }
+                scheduleTeacherAutoSave()
             }
         }
     }
@@ -732,6 +733,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                         voiceNotice = ConnectionTestResult(false, "删除通用 TTS 配置失败", e.message),
                     )
                 }
+                scheduleTeacherAutoSave()
                 return@launch
             }
             val previous = _uiState.value.teacher

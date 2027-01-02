@@ -48,6 +48,23 @@ class TeacherConfigDeletionTest {
     }
 
     @Test
+    fun deletedCustomVoiceNoLongerFallsBackToPersistedVoice() {
+        val persisted = TeacherProfile(
+            voiceMode = TeacherVoiceModes.CUSTOM,
+            customVoiceId = "voice-old",
+            customVoiceTitle = "旧音色",
+        )
+        val draft = TeacherConfigDeletion.deleteCustomVoice(persisted)
+
+        val active = TeacherAutoSave.prepare(draft, persisted, hasFishKey = true)
+
+        assertFalse(active.usesCustomVoice)
+        assertEquals(TeacherVoiceModes.SYSTEM, active.voiceMode)
+        assertEquals("", active.customVoiceId)
+        assertEquals("", active.customVoiceTitle)
+    }
+
+    @Test
     fun deletesExternalTtsConfigAndFallsBackToSystemVoice() {
         val profile = TeacherProfile(
             name = "小明老师",

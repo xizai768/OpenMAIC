@@ -135,7 +135,6 @@ fun SettingsScreen(
         teacher.externalTtsModel.isNotBlank() ||
         teacher.externalTtsVoice.isNotBlank() ||
         teacher.externalTtsFormat != ExternalTtsFormats.MP3 ||
-        teacher.usesExternalVoice ||
         uiState.hasExternalKey || uiState.externalKeyInput.isNotBlank()
     val customDeleteNeedsKey = uiState.hasFishKey || uiState.fishKeyInput.isNotBlank()
     val externalEndpointReady = ExternalTtsEndpoint.resolve(teacher.externalTtsBaseUrl) != null
@@ -206,6 +205,7 @@ fun SettingsScreen(
                     label = { Text("Base URL") },
                     placeholder = { Text("https://api.example.com/v1") },
                     singleLine = true,
+                    enabled = !uiState.modelDeleting,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -216,6 +216,7 @@ fun SettingsScreen(
                     label = { Text("模型名称") },
                     placeholder = { Text("填写服务商文档里的模型 ID") },
                     singleLine = true,
+                    enabled = !uiState.modelDeleting,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
@@ -231,6 +232,7 @@ fun SettingsScreen(
                     },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
+                    enabled = !uiState.modelDeleting,
                     supportingText = {
                         Text("使用 Android Keystore 加密保存在本机，不会写入日志。")
                     },
@@ -532,19 +534,6 @@ fun SettingsScreen(
                         color = if (teacher.customVoiceId.isNotBlank()) Ink else Muted,
                         fontSize = 14.sp,
                     )
-                    if (teacher.customVoiceId.isNotBlank()) {
-                        Spacer(Modifier.height(2.dp))
-                        TextButton(
-                            onClick = { pendingDelete = DELETE_CUSTOM_VOICE },
-                            enabled = !voiceBusy,
-                            contentPadding = PaddingValues(0.dp),
-                        ) {
-                            Text(
-                                if (uiState.voiceDeleting) "删除中…" else "删除自定义音色",
-                                color = Color(0xFFB3261E),
-                            )
-                        }
-                    }
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = uiState.fishKeyInput,
@@ -832,19 +821,6 @@ fun SettingsScreen(
                             Text("清除已保存的 Key", color = Muted)
                         }
                     }
-                    if (externalConfigPresent) {
-                        Spacer(Modifier.height(2.dp))
-                        TextButton(
-                            onClick = { pendingDelete = DELETE_EXTERNAL_TTS },
-                            enabled = !voiceBusy,
-                            contentPadding = PaddingValues(0.dp),
-                        ) {
-                            Text(
-                                if (uiState.voiceDeleting) "删除中…" else "删除通用 TTS 配置",
-                                color = Color(0xFFB3261E),
-                            )
-                        }
-                    }
                     Spacer(Modifier.height(10.dp))
                     Text("音频格式", color = Muted, fontSize = 13.sp)
                     Spacer(Modifier.height(6.dp))
@@ -877,6 +853,44 @@ fun SettingsScreen(
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                         )
+                    }
+                }
+                val savedCustomVoice = teacher.customVoiceId.isNotBlank()
+                val savedExternalConfig = externalConfigPresent
+                if (savedCustomVoice || savedExternalConfig) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        "已保存的远程语音配置",
+                        color = Muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    if (savedCustomVoice) {
+                        SavedVoiceConfigRow(
+                            label = "Fish Audio 自定义音色",
+                            detail = teacher.customVoiceTitle.ifBlank { "我的声音" },
+                            enabled = !voiceBusy,
+                            onDelete = { pendingDelete = DELETE_CUSTOM_VOICE },
+                        )
+                    }
+                    if (savedExternalConfig) {
+                        SavedVoiceConfigRow(
+                            label = "通用 TTS",
+                            detail = teacher.externalTtsBaseUrl.ifBlank {
+                                when {
+                                    uiState.hasExternalKey -> "已保存 API Key"
+                                    uiState.externalKeyInput.isNotBlank() -> "已输入 API Key"
+                                    else -> "未填写地址"
+                                }
+                            },
+                            enabled = !voiceBusy,
+                            onDelete = { pendingDelete = DELETE_EXTERNAL_TTS },
+                        )
+                    }
+                    if (uiState.voiceDeleting) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("正在删除语音配置…", color = Accent, fontSize = 12.sp)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -1155,6 +1169,35 @@ private fun LabeledSlider(
             fontSize = 12.sp,
             modifier = Modifier.width(42.dp),
         )
+    }
+}
+
+@Composable
+private fun SavedVoiceConfigRow(
+    label: String,
+    detail: String,
+    enabled: Boolean,
+    onDelete: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Ink, fontSize = 13.sp)
+            if (detail.isNotBlank()) {
+                Text(detail, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            }
+        }
+        TextButton(
+            onClick = onDelete,
+            enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 8.dp),
+        ) {
+            Text("删除", color = Color(0xFFB3261E))
+        }
     }
 }
 
