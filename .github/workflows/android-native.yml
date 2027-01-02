@@ -33,6 +33,18 @@ jobs:
       - name: Run native unit tests
         working-directory: android/native
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+      - name: Print failed unit test details
+        if: failure()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for file in android/native/app/build/test-results/testDebugUnitTest/*.xml; do
+            if grep -q '<failure' "$file"; then
+              echo "::group::$file"
+              cat "$file"
+              echo "::endgroup::"
+            fi
+          done
       - name: Build native Android APK
         working-directory: android/native
         env:
