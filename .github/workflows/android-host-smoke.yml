@@ -70,9 +70,23 @@ jobs:
         env:
           OPENMAIC_VERSION_CODE: ${{ github.run_number }}
         run: node android/host/scripts/patch-android-manifest.mjs
+      - name: Configure Gradle memory for the full embedded runtime
+        working-directory: android/host/android
+        shell: bash
+        run: |
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+          org.gradle.workers.max=2
+          org.gradle.parallel=false
+          org.gradle.caching=true
+          org.gradle.daemon=false
+          android.useAndroidX=true
+          EOF
+          echo "Configured Gradle with a 4 GiB heap and at most 2 workers."
+          cat gradle.properties
       - name: Assemble debug APK
         working-directory: android/host/android
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon --max-workers=2 assembleDebug
       - name: Align, sign with persistent release key, and verify certificate
         shell: bash
         env:
