@@ -14,8 +14,9 @@ android {
         applicationId = "com.openmaic.nativeapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        val versionCodeValue = System.getenv("OPENMAIC_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionCode = versionCodeValue
+        versionName = "1.0.$versionCodeValue"
     }
 
     buildFeatures { compose = true }

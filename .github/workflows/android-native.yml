@@ -35,12 +35,53 @@ jobs:
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
       - name: Build native Android APK
         working-directory: android/native
+        env:
+          OPENMAIC_VERSION_CODE: ${{ github.run_number }}
         run: gradle --no-daemon --stacktrace :app:assembleDebug
-      - name: Verify APK
+      - name: Align, sign with persistent release key, and verify
+        shell: bash
+        env:
+          OPENMAIC_KEYSTORE_BASE64: ${{ secrets.OPENMAIC_KEYSTORE_BASE64 }}
+          OPENMAIC_KEYSTORE_PASSWORD: ${{ secrets.OPENMAIC_KEYSTORE_PASSWORD }}
+          OPENMAIC_KEY_PASSWORD: ${{ secrets.OPENMAIC_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           APK="android/native/app/build/outputs/apk/debug/app-debug.apk"
+          ALIGNED_APK="$RUNNER_TEMP/app-debug-aligned.apk"
+          SIGNED_APK="$RUNNER_TEMP/app-debug-signed.apk"
+          KEYSTORE="$RUNNER_TEMP/openmaic-release.jks"
+
+          if [[ -z "${OPENMAIC_KEYSTORE_BASE64:-}" || -z "${OPENMAIC_KEYSTORE_PASSWORD:-}" || -z "${OPENMAIC_KEY_PASSWORD:-}" ]]; then
+            echo "::error::Persistent signing secrets are missing. Configure OPENMAIC_KEYSTORE_BASE64, OPENMAIC_KEYSTORE_PASSWORD and OPENMAIC_KEY_PASSWORD in repository Actions secrets."
+            exit 1
+          fi
+          printf '%s' "$OPENMAIC_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storepass "$OPENMAIC_KEYSTORE_PASSWORD" -alias openmaic-release >/dev/null
+
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$BUILD_TOOLS/zipalign" -f -v 4 "$APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$ALIGNED_APK"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KEYSTORE" \
+            --ks-key-alias openmaic-release \
+            --ks-pass "pass:$OPENMAIC_KEYSTORE_PASSWORD" \
+            --key-pass "pass:$OPENMAIC_KEY_PASSWORD" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --v4-signing-enabled false \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+          mv "$SIGNED_APK" "$APK"
+
+          VERIFY="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" 2>&1)"
+          printf '%s\n' "$VERIFY"
+          grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$VERIFY"
+          grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true" <<< "$VERIFY"
+          LEGACY_VERIFY="$("$BUILD_TOOLS/apksigner" verify --min-sdk-version 23 --verbose "$APK" 2>&1)"
+          printf '%s\n' "$LEGACY_VERIFY"
+          grep -Fq "Verified using v1 scheme (JAR signing): true" <<< "$LEGACY_VERIFY"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           sha256sum "$APK"
       - name: Upload native APK
         uses: actions/upload-artifact@v4

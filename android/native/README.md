@@ -34,3 +34,10 @@ OpenMAIC 只作为产品与交互的研究样本，不是必须保留的代码�
 5. 真机验证：安装、进程重启、失败路径、签名。
 
 仅编译通过不能说明模型调用、持久化或学习闭环已经可用。
+
+## 签名与更新
+
+CI 先用 Gradle 产出调试包，再用仓库 secrets 中的持久签名密钥（`OPENMAIC_KEYSTORE_BASE64`、
+`OPENMAIC_KEYSTORE_PASSWORD`、`OPENMAIC_KEY_PASSWORD`，别名 `openmaic-release`）重签，
+校验 v1/v2/v3 签名。`OPENMAIC_VERSION_CODE` 取 `github.run_number`，保证版本号递增，
+所以换用持久密钥后可以覆盖安装，保留本机的 API Key 与课程数据。
