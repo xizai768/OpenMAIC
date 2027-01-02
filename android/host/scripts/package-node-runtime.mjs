@@ -35,6 +35,57 @@ await mkdir(nodeModules, { recursive: true });
 // Keep PGlite on the Android-host versions rather than the root workspace's
 // development versions. yaml is installed by the Android host because it is
 // a transitive dependency of the app's tooling, not a root direct dependency.
+async function findInstalledPackage(packageName, fromDirectory) {
+  let directory = fromDirectory;
+  while (directory.startsWith(root)) {
+    const candidate = path.join(directory, 'node_modules', ...packageName.split('/'));
+    try {
+      await readFile(path.join(candidate, 'package.json'), 'utf8');
+      return candidate;
+    } catch {
+      directory = path.dirname(directory);
+    }
+  }
+  throw new Error(`Runtime dependency "${packageName}" was not installed (looked from ${fromDirectory})`);
+}
+
+const copiedPackages = new Set();
+
+async function copyPackageTree(packageName, source, destination) {
+  const realSource = await import('node:fs/promises').then(({ realpath }) => realpath(source));
+  const copyKey = `${realSource}=>${destination}`;
+  if (copiedPackages.has(copyKey)) return;
+  copiedPackages.add(copyKey);
+
+  const manifest = JSON.parse(await readFile(path.join(realSource, 'package.json'), 'utf8'));
+  await mkdir(path.dirname(destination), { recursive: true });
+  await cp(source, destination, { recursive: true, dereference: true, force: true });
+
+  // pnpm stores a package's dependency links beside its real package folder.
+  // Copy the complete declared dependency closure into that package's own
+  // node_modules so ESM imports made from inside external packages resolve
+  // on Android just as they do in the workspace.
+  const dependencyNames = new Set([
+    ...Object.keys(manifest.dependencies ?? {}),
+    ...Object.keys(manifest.optionalDependencies ?? {}),
+    ...Object.keys(manifest.peerDependencies ?? {}),
+  ]);
+  for (const dependencyName of dependencyNames) {
+    let dependencySource;
+    try {
+      dependencySource = await findInstalledPackage(dependencyName, path.dirname(realSource));
+    } catch (error) {
+      if (manifest.optionalDependencies?.[dependencyName] || manifest.peerDependenciesMeta?.[dependencyName]?.optional) continue;
+      throw error;
+    }
+    const dependencyDestination = path.join(destination, 'node_modules', ...dependencyName.split('/'));
+    await copyPackageTree(dependencyName, dependencySource, dependencyDestination);
+  }
+}
+
+// esbuild leaves Runtime externals outside the bundle. Next's standalone
+// tracer cannot see imports made by that separately-built bundle. Copy each
+// external and its full declared dependency/peer dependency closure.
 for (const packageName of EXTERNAL_PACKAGES) {
   if (packageName.startsWith('@electric-sql/')) continue;
   const source =
@@ -42,8 +93,7 @@ for (const packageName of EXTERNAL_PACKAGES) {
       ? path.join(root, 'android', 'host', 'node_modules', 'yaml')
       : path.join(root, 'node_modules', ...packageName.split('/'));
   const destination = path.join(nodeModules, ...packageName.split('/'));
-  await mkdir(path.dirname(destination), { recursive: true });
-  await cp(source, destination, { recursive: true, dereference: true });
+  await copyPackageTree(packageName, source, destination);
 }
 
 // The host pins Android-compatible PGlite packages separately from the
