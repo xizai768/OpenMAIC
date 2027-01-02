@@ -9,6 +9,18 @@ object TeacherDefaults {
     const val VOICE_RATE = 1.0f
     const val VOICE_PITCH = 1.0f
     const val AUTO_SPEAK = false
+    const val VOICE_MODE = TeacherVoiceModes.SYSTEM
+    const val CUSTOM_VOICE_ID = ""
+    const val CUSTOM_VOICE_TITLE = ""
+    const val CUSTOM_VOICE_MODEL = FishAudioClient.MODEL_FREE
+}
+
+object TeacherVoiceModes {
+    const val SYSTEM = "system"
+    const val CUSTOM = "custom"
+
+    fun normalize(value: String): String =
+        if (value.trim() == CUSTOM) CUSTOM else SYSTEM
 }
 
 data class TeacherStyle(
@@ -79,6 +91,10 @@ data class TeacherProfile(
     val voiceRate: Float = TeacherDefaults.VOICE_RATE,
     val voicePitch: Float = TeacherDefaults.VOICE_PITCH,
     val autoSpeak: Boolean = TeacherDefaults.AUTO_SPEAK,
+    val voiceMode: String = TeacherDefaults.VOICE_MODE,
+    val customVoiceId: String = TeacherDefaults.CUSTOM_VOICE_ID,
+    val customVoiceTitle: String = TeacherDefaults.CUSTOM_VOICE_TITLE,
+    val customVoiceModel: String = TeacherDefaults.CUSTOM_VOICE_MODEL,
 ) {
     val displayName: String
         get() = name.trim().replace(Regex("[\\r\\n]+"), " ").ifBlank { TeacherDefaults.NAME }.take(30)
@@ -92,6 +108,9 @@ data class TeacherProfile(
     val customInstruction: String
         get() = customPrompt.trim().replace(Regex("[\\r\\n]+"), " ").take(200)
 
+    val usesCustomVoice: Boolean
+        get() = voiceMode == TeacherVoiceModes.CUSTOM
+
     fun normalized(): TeacherProfile = copy(
         name = displayName,
         styleKey = style.key,
@@ -100,5 +119,13 @@ data class TeacherProfile(
         voiceName = voiceName.trim().take(160),
         voiceRate = voiceRate.coerceIn(0.5f, 2.0f),
         voicePitch = voicePitch.coerceIn(0.5f, 2.0f),
+        voiceMode = TeacherVoiceModes.normalize(voiceMode),
+        customVoiceId = customVoiceId.trim().take(160),
+        customVoiceTitle = customVoiceTitle.trim().replace(Regex("[\\r\\n]+"), " ").take(40),
+        customVoiceModel = if (customVoiceModel.trim() == FishAudioClient.MODEL_STANDARD) {
+            FishAudioClient.MODEL_STANDARD
+        } else {
+            FishAudioClient.MODEL_FREE
+        },
     )
 }

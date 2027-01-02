@@ -1,12 +1,25 @@
 package com.openmaic.nativeapp.settings
 
 import android.content.Context
+import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
 data class TeacherVoiceOption(
@@ -17,19 +30,30 @@ data class TeacherVoiceOption(
 )
 
 /**
- * Small wrapper around the system TTS engine. Speech synthesis happens on the
- * phone; the app never uploads audio or text for voice generation.
+ * Reads the teacher's reply with either the system TTS engine or the user's
+ * cloned Fish Audio voice. Custom-voice synthesis is lazy: the key is read from
+ * encrypted storage only when speech is requested.
  */
 class TeacherSpeaker(context: Context) {
     private val appContext = context.applicationContext
+    private val voiceKeyStore = CustomVoiceKeyStore(appContext)
+    private val fishClient = FishAudioClient()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var tts: TextToSpeech? = null
     private var pending: SpeechRequest? = null
+    private var customJob: Job? = null
+    private var player: MediaPlayer? = null
+    private var generation = 0L
 
     var ready by mutableStateOf(false)
         private set
     var failed by mutableStateOf(false)
         private set
     var voices by mutableStateOf<List<TeacherVoiceOption>>(emptyList())
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
         private set
 
     init {
@@ -63,25 +87,43 @@ class TeacherSpeaker(context: Context) {
                 }
             } else {
                 failed = true
-                pending = null
+                if (pending != null) {
+                    pending = null
+                    error = "当前设备没有可用的文字转语音引擎，请检查系统设置"
+                }
             }
         }
     }
 
+    /**
+     * Queue [text] for speech. [apiKeyOverride] lets the settings screen preview
+     * a key that has not been saved yet. Errors are reported through [error].
+     */
     fun speak(
         text: String,
-        voiceName: String,
-        rate: Float,
-        pitch: Float,
+        teacher: TeacherProfile,
+        apiKeyOverride: String? = null,
     ): Boolean {
+        error = null
+        if (teacher.usesCustomVoice) {
+            return speakCustom(text, teacher, apiKeyOverride)
+        }
+        stopCustomSpeech()
+        return speakSystem(text, teacher)
+    }
+
+    private fun speakSystem(text: String, teacher: TeacherProfile): Boolean {
         val request = SpeechRequest(
             text = SpeechText.clean(text),
-            voiceName = voiceName,
-            rate = rate,
-            pitch = pitch,
+            voiceName = teacher.voiceName,
+            rate = teacher.voiceRate,
+            pitch = teacher.voicePitch,
         )
         if (request.text.isBlank()) return true
-        if (failed) return false
+        if (failed) {
+            error = "系统语音不可用，请检查文字转语音设置"
+            return false
+        }
         if (!ready) {
             pending = request
             return true
@@ -89,22 +131,171 @@ class TeacherSpeaker(context: Context) {
         return speakNow(request)
     }
 
+    private fun speakCustom(
+        text: String,
+        teacher: TeacherProfile,
+        apiKeyOverride: String?,
+    ): Boolean {
+        val cleaned = SpeechText.clean(text)
+        if (cleaned.isBlank()) return true
+        val voiceId = teacher.customVoiceId.trim()
+        if (voiceId.isBlank()) {
+            error = "还没有可用的自定义音色，请先在设置里克隆并保存"
+            return false
+        }
+        pending = null
+        runCatching { tts?.stop() }
+        stopCustomSpeech()
+        val speechChunks = SpeechText.chunks(cleaned)
+        if (speechChunks.isEmpty()) return true
+        val myGeneration = generation
+        val rate = teacher.voiceRate.coerceIn(0.5f, 2.0f)
+        val model = teacher.customVoiceModel
+        busy = true
+        customJob = scope.launch {
+            try {
+                val key = apiKeyOverride?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: voiceKeyStore.readApiKey()
+                if (key.isNullOrBlank()) {
+                    if (myGeneration == generation) {
+                        error = "请先填写并保存 Fish Audio API Key"
+                    }
+                    return@launch
+                }
+                for (chunk in speechChunks) {
+                    val audio = fishClient.synthesize(key, chunk, voiceId, model)
+                    val file = writeTempAudio(audio)
+                    try {
+                        playAudio(file, rate)
+                    } finally {
+                        file.delete()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (myGeneration == generation) {
+                    error = e.message ?: "自定义音色朗读失败"
+                }
+            } finally {
+                if (myGeneration == generation) {
+                    busy = false
+                    customJob = null
+                }
+            }
+        }
+        return true
+    }
+
+    private suspend fun writeTempAudio(bytes: ByteArray): File = withContext(Dispatchers.IO) {
+        val directory = File(appContext.cacheDir, "teacher-speech").apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - CACHE_MAX_AGE_MS
+        directory.listFiles()?.forEach { file ->
+            if (file.lastModified() < cutoff) runCatching { file.delete() }
+        }
+        val file = File(
+            directory,
+            "tts_${System.currentTimeMillis()}_${(System.nanoTime() and 0xFFFF)}.mp3",
+        )
+        file.writeBytes(bytes)
+        file
+    }
+
+    private suspend fun playAudio(file: File, speed: Float) =
+        suspendCancellableCoroutine<Unit> { continuation ->
+            val player = MediaPlayer()
+            val finished = AtomicBoolean(false)
+
+            fun cleanUp() {
+                if (!finished.compareAndSet(false, true)) return
+                runCatching { player.reset() }
+                runCatching { player.release() }
+                if (this@TeacherSpeaker.player === player) this@TeacherSpeaker.player = null
+            }
+
+            fun finish() {
+                if (!finished.compareAndSet(false, true)) return
+                runCatching { player.reset() }
+                runCatching { player.release() }
+                if (this@TeacherSpeaker.player === player) this@TeacherSpeaker.player = null
+                continuation.resumeWith(Result.success(Unit))
+            }
+
+            fun fail(error: Exception) {
+                if (!finished.compareAndSet(false, true)) return
+                runCatching { player.reset() }
+                runCatching { player.release() }
+                if (this@TeacherSpeaker.player === player) this@TeacherSpeaker.player = null
+                continuation.resumeWith(Result.failure(error))
+            }
+
+            this@TeacherSpeaker.player = player
+            try {
+                player.setDataSource(file.absolutePath)
+                player.setOnPreparedListener { prepared ->
+                    if (!continuation.isActive) {
+                        cleanUp()
+                        return@setOnPreparedListener
+                    }
+                    runCatching {
+                        prepared.playbackParams = prepared.playbackParams
+                            .setSpeed(speed)
+                            .setPitch(1.0f)
+                    }
+                    prepared.start()
+                }
+                player.setOnCompletionListener { finish() }
+                player.setOnErrorListener { _, _, _ ->
+                    fail(IOException("语音播放失败"))
+                    true
+                }
+                continuation.invokeOnCancellation { cleanUp() }
+                player.prepareAsync()
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+
     fun stop() {
         pending = null
-        tts?.stop()
+        runCatching { tts?.stop() }
+        stopCustomSpeech()
+    }
+
+    fun clearError() {
+        error = null
+    }
+
+    private fun stopCustomSpeech() {
+        generation++
+        customJob?.cancel()
+        customJob = null
+        player?.let { active ->
+            runCatching { active.stop() }
+            runCatching { active.reset() }
+            runCatching { active.release() }
+        }
+        player = null
+        busy = false
     }
 
     fun release() {
         pending = null
         ready = false
+        stopCustomSpeech()
+        scope.cancel()
         runCatching { tts?.stop() }
         runCatching { tts?.shutdown() }
         tts = null
     }
 
     private fun speakNow(request: SpeechRequest): Boolean {
-        val engine = tts ?: return false
-        runCatching {
+        val engine = tts
+        if (engine == null) {
+            error = "系统语音不可用，请检查文字转语音设置"
+            return false
+        }
+        val result = runCatching {
             engine.setSpeechRate(request.rate.coerceIn(0.5f, 2.0f))
             engine.setPitch(request.pitch.coerceIn(0.5f, 2.0f))
             val voice = request.voiceName
@@ -126,7 +317,9 @@ class TeacherSpeaker(context: Context) {
                     "openmaic-teacher-${System.nanoTime()}-$index",
                 )
             }
-        }.onFailure {
+        }
+        if (result.isFailure) {
+            error = "系统语音不可用，请检查文字转语音设置"
             return false
         }
         return true
@@ -143,4 +336,8 @@ class TeacherSpeaker(context: Context) {
         val rate: Float,
         val pitch: Float,
     )
+
+    private companion object {
+        const val CACHE_MAX_AGE_MS = 24L * 60 * 60 * 1000
+    }
 }

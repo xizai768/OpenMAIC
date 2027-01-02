@@ -67,6 +67,12 @@ fun ClassroomScreen(
     var spokenMessageId by remember(classroom.chapterIndex) { mutableStateOf<String?>(null) }
     var speechInitialized by remember(classroom.chapterIndex) { mutableStateOf(false) }
 
+    LaunchedEffect(speaker.error) {
+        speaker.error?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            speaker.clearError()
+        }
+    }
     LaunchedEffect(classroom.chapterIndex) {
         speaker.stop()
     }
@@ -78,6 +84,9 @@ fun ClassroomScreen(
         teacher.voiceName,
         teacher.voiceRate,
         teacher.voicePitch,
+        teacher.voiceMode,
+        teacher.customVoiceId,
+        teacher.customVoiceModel,
     ) {
         if (!classroom.loaded) return@LaunchedEffect
         val latest = classroom.messages.lastOrNull { it.role == "assistant" }
@@ -92,9 +101,7 @@ fun ClassroomScreen(
             if (teacher.autoSpeak) {
                 speaker.speak(
                     latest.content,
-                    teacher.voiceName,
-                    teacher.voiceRate,
-                    teacher.voicePitch,
+                    teacher,
                 )
             }
         }
@@ -160,6 +167,10 @@ fun ClassroomScreen(
                 Text("下一章")
             }
         }
+        if (speaker.busy) {
+            Spacer(Modifier.height(4.dp))
+            Text("正在合成或播放自定义语音…", color = Accent, fontSize = 12.sp)
+        }
         Spacer(Modifier.height(6.dp))
         LazyColumn(
             modifier = Modifier
@@ -181,19 +192,7 @@ fun ClassroomScreen(
                     },
                     onSpeak = if (message.role == "assistant") {
                         {
-                            val ok = speaker.speak(
-                                message.content,
-                                teacher.voiceName,
-                                teacher.voiceRate,
-                                teacher.voicePitch,
-                            )
-                            if (!ok) {
-                                Toast.makeText(
-                                    context,
-                                    "系统语音不可用，请检查文字转语音设置",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
+                            speaker.speak(message.content, teacher)
                         }
                     } else {
                         null

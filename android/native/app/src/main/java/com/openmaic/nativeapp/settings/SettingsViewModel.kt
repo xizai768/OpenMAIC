@@ -1,17 +1,19 @@
 package com.openmaic.nativeapp.settings
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import android.net.Uri
 import com.openmaic.nativeapp.provider.ConnectionTestResult
 import com.openmaic.nativeapp.provider.ModelConnectionTester
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 data class SettingsUiState(
     val baseUrl: String = "",
@@ -25,12 +27,21 @@ data class SettingsUiState(
     val teacherSaving: Boolean = false,
     val teacherNotice: ConnectionTestResult? = null,
     val avatarImporting: Boolean = false,
+    val fishKeyInput: String = "",
+    val hasFishKey: Boolean = false,
+    val voiceSample: VoiceSample? = null,
+    val voiceSampleImporting: Boolean = false,
+    val voiceCloning: Boolean = false,
+    val voiceNotice: ConnectionTestResult? = null,
 )
 
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val store = ProviderSettingsStore(app)
     private val teacherStore = TeacherSettingsStore(app)
+    private val voiceKeyStore = CustomVoiceKeyStore(app)
     private val avatarStore = TeacherAvatarStore(app)
+    private val voiceSamples = VoiceSampleStore(app)
+    private val fishClient = FishAudioClient()
     private val tester = ModelConnectionTester()
     private var persistedTeacher = TeacherProfile()
 
@@ -53,6 +64,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             teacherStore.settings.collect { stored ->
                 persistedTeacher = stored
                 _uiState.update { it.copy(teacher = stored) }
+            }
+        }
+        viewModelScope.launch {
+            voiceKeyStore.hasApiKey.collect { hasKey ->
+                _uiState.update { it.copy(hasFishKey = hasKey) }
             }
         }
     }
@@ -231,35 +247,244 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun onTeacherVoiceModeChange(mode: String) {
+        _uiState.update {
+            it.copy(
+                teacher = it.teacher.copy(voiceMode = TeacherVoiceModes.normalize(mode)),
+                teacherNotice = null,
+                voiceNotice = null,
+            )
+        }
+    }
+
+    fun onFishKeyChange(value: String) {
+        _uiState.update { it.copy(fishKeyInput = value, voiceNotice = null) }
+    }
+
+    fun onCustomVoiceTitleChange(value: String) {
+        _uiState.update {
+            it.copy(
+                teacher = it.teacher.copy(customVoiceTitle = value.take(40)),
+                teacherNotice = null,
+            )
+        }
+    }
+
+    fun onCustomVoiceModelChange(model: String) {
+        val normalized = if (model.trim() == FishAudioClient.MODEL_STANDARD) {
+            FishAudioClient.MODEL_STANDARD
+        } else {
+            FishAudioClient.MODEL_FREE
+        }
+        _uiState.update {
+            it.copy(
+                teacher = it.teacher.copy(customVoiceModel = normalized),
+                teacherNotice = null,
+            )
+        }
+    }
+
+    fun onVoiceSamplePicked(uri: Uri) {
+        val state = _uiState.value
+        if (state.voiceSampleImporting || state.voiceCloning || state.teacherSaving) return
+        _uiState.update { it.copy(voiceSampleImporting = true, voiceNotice = null) }
+        viewModelScope.launch {
+            try {
+                val sample = voiceSamples.import(uri)
+                val old = _uiState.value.voiceSample
+                if (old != null && old.path != sample.path) {
+                    voiceSamples.delete(old.path)
+                }
+                _uiState.update { it.copy(voiceSample = sample, voiceSampleImporting = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        voiceSampleImporting = false,
+                        voiceNotice = ConnectionTestResult(
+                            false,
+                            e.message ?: "读取录音失败",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun onVoiceSampleCleared() {
+        val sample = _uiState.value.voiceSample ?: return
+        voiceSamples.delete(sample.path)
+        _uiState.update { it.copy(voiceSample = null, voiceNotice = null) }
+    }
+
+    fun cloneCustomVoice() {
+        val state = _uiState.value
+        if (state.voiceCloning || state.voiceSampleImporting || state.teacherSaving) return
+        val sample = state.voiceSample
+        if (sample == null) {
+            _uiState.update {
+                it.copy(voiceNotice = ConnectionTestResult(false, "请先选择一段参考录音"))
+            }
+            return
+        }
+        val title = state.teacher.customVoiceTitle.trim().ifBlank { "我的声音" }
+        _uiState.update {
+            it.copy(
+                voiceCloning = true,
+                voiceNotice = null,
+                teacher = it.teacher.copy(customVoiceTitle = title),
+            )
+        }
+        val typedKey = state.fishKeyInput.trim().takeIf { it.isNotEmpty() }
+        viewModelScope.launch {
+            val key = typedKey ?: readStoredFishKeyOrNull()
+            if (key.isNullOrBlank()) {
+                _uiState.update {
+                    it.copy(
+                        voiceCloning = false,
+                        voiceNotice = ConnectionTestResult(false, "请先填写 Fish Audio API Key"),
+                    )
+                }
+                return@launch
+            }
+            try {
+                val cloned = fishClient.cloneVoice(
+                    apiKey = key,
+                    title = title,
+                    audioFile = File(sample.path),
+                    mimeType = sample.mimeType,
+                )
+                voiceSamples.delete(sample.path)
+                _uiState.update { current ->
+                    current.copy(
+                        teacher = current.teacher.copy(
+                            voiceMode = TeacherVoiceModes.CUSTOM,
+                            customVoiceId = cloned.id,
+                            customVoiceTitle = title,
+                        ),
+                        voiceSample = if (current.voiceSample?.path == sample.path) null else current.voiceSample,
+                        voiceCloning = false,
+                        voiceNotice = ConnectionTestResult(
+                            true,
+                            if (cloned.state == "trained") {
+                                "音色克隆完成，点“保存老师设置”后启用"
+                            } else {
+                                "音色克隆已提交，可能仍在处理中；保存后可以试听"
+                            },
+                            "音色 ID：${cloned.id}",
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        voiceCloning = false,
+                        voiceNotice = ConnectionTestResult(
+                            false,
+                            e.message ?: "克隆失败，请稍后重试",
+                            (e as? VoiceServiceException)?.detail,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     fun saveTeacher() {
         val state = _uiState.value
-        if (state.teacherSaving) return
+        if (state.teacherSaving || state.voiceCloning || state.voiceSampleImporting) return
         val draft = state.teacher.normalized()
+        val typedKey = state.fishKeyInput.trim().takeIf { it.isNotEmpty() }
         _uiState.update { it.copy(teacherSaving = true, teacherNotice = null) }
         viewModelScope.launch {
-            runCatching { teacherStore.save(draft) }
-                .onSuccess {
-                    val previousAvatar = persistedTeacher.avatarImage
-                    if (previousAvatar.isNotBlank() && previousAvatar != draft.avatarImage) {
-                        avatarStore.delete(previousAvatar)
-                    }
-                    persistedTeacher = draft
-                    _uiState.update {
-                        it.copy(
-                            teacher = draft,
-                            teacherSaving = false,
-                            teacherNotice = ConnectionTestResult(true, "老师设置已保存"),
-                        )
-                    }
+            val savedKey = readStoredFishKeyOrNull()
+            if (draft.usesCustomVoice && draft.customVoiceId.isBlank()) {
+                _uiState.update {
+                    it.copy(
+                        teacherSaving = false,
+                        teacherNotice = ConnectionTestResult(
+                            false,
+                            "请先克隆一个自定义音色，或切回手机语音",
+                        ),
+                    )
                 }
-                .onFailure { error ->
-                    _uiState.update {
-                        it.copy(
-                            teacherSaving = false,
-                            teacherNotice = ConnectionTestResult(false, "保存失败", error.message),
-                        )
-                    }
+                return@launch
+            }
+            if (draft.usesCustomVoice && typedKey == null && savedKey.isNullOrBlank()) {
+                _uiState.update {
+                    it.copy(
+                        teacherSaving = false,
+                        teacherNotice = ConnectionTestResult(
+                            false,
+                            "自定义音色需要 Fish Audio API Key",
+                        ),
+                    )
                 }
+                return@launch
+            }
+            try {
+                if (typedKey != null) {
+                    voiceKeyStore.save(typedKey)
+                }
+                teacherStore.save(draft)
+                val previousAvatar = persistedTeacher.avatarImage
+                if (previousAvatar.isNotBlank() && previousAvatar != draft.avatarImage) {
+                    avatarStore.delete(previousAvatar)
+                }
+                persistedTeacher = draft
+                _uiState.update {
+                    it.copy(
+                        teacher = draft,
+                        teacherSaving = false,
+                        fishKeyInput = "",
+                        hasFishKey = it.hasFishKey || typedKey != null,
+                        teacherNotice = ConnectionTestResult(true, "老师设置已保存"),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        teacherSaving = false,
+                        teacherNotice = ConnectionTestResult(false, "保存失败", e.message),
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearFishKey() {
+        if (_uiState.value.voiceCloning) return
+        viewModelScope.launch {
+            try {
+                voiceKeyStore.clear()
+                _uiState.update {
+                    it.copy(
+                        fishKeyInput = "",
+                        hasFishKey = false,
+                        voiceNotice = ConnectionTestResult(
+                            true,
+                            "已清除 Fish Audio API Key；自定义音色会暂时无法朗读，请填写新 Key 或切回手机语音",
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        voiceNotice = ConnectionTestResult(
+                            false,
+                            "清除 Fish Audio API Key 失败",
+                            e.message,
+                        ),
+                    )
+                }
+            }
         }
     }
 
@@ -269,11 +494,23 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    override fun onCleared() {
-        val current = _uiState.value.teacher.avatarImage
-        if (current.isNotBlank() && current != persistedTeacher.avatarImage) {
-            avatarStore.delete(current)
+    private suspend fun readStoredFishKeyOrNull(): String? =
+        try {
+            voiceKeyStore.readApiKey()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
         }
+
+    override fun onCleared() {
+        val current = _uiState.value
+        if (current.teacher.avatarImage.isNotBlank() &&
+            current.teacher.avatarImage != persistedTeacher.avatarImage
+        ) {
+            avatarStore.delete(current.teacher.avatarImage)
+        }
+        current.voiceSample?.let { voiceSamples.delete(it.path) }
         super.onCleared()
     }
 }

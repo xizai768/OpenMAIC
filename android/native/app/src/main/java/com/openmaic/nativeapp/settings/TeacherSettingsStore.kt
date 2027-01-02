@@ -38,6 +38,10 @@ class TeacherSettingsStore(private val context: Context) {
                 voiceRate = prefs[Keys.VOICE_RATE] ?: TeacherDefaults.VOICE_RATE,
                 voicePitch = prefs[Keys.VOICE_PITCH] ?: TeacherDefaults.VOICE_PITCH,
                 autoSpeak = prefs[Keys.AUTO_SPEAK] ?: TeacherDefaults.AUTO_SPEAK,
+                voiceMode = prefs[Keys.VOICE_MODE] ?: TeacherDefaults.VOICE_MODE,
+                customVoiceId = prefs[Keys.CUSTOM_VOICE_ID] ?: TeacherDefaults.CUSTOM_VOICE_ID,
+                customVoiceTitle = prefs[Keys.CUSTOM_VOICE_TITLE] ?: TeacherDefaults.CUSTOM_VOICE_TITLE,
+                customVoiceModel = prefs[Keys.CUSTOM_VOICE_MODEL] ?: TeacherDefaults.CUSTOM_VOICE_MODEL,
             ).normalized()
         }
 
@@ -53,6 +57,10 @@ class TeacherSettingsStore(private val context: Context) {
             prefs[Keys.VOICE_RATE] = clean.voiceRate
             prefs[Keys.VOICE_PITCH] = clean.voicePitch
             prefs[Keys.AUTO_SPEAK] = clean.autoSpeak
+            prefs[Keys.VOICE_MODE] = clean.voiceMode
+            prefs[Keys.CUSTOM_VOICE_ID] = clean.customVoiceId
+            prefs[Keys.CUSTOM_VOICE_TITLE] = clean.customVoiceTitle
+            prefs[Keys.CUSTOM_VOICE_MODEL] = clean.customVoiceModel
         }
     }
 
@@ -66,5 +74,9 @@ class TeacherSettingsStore(private val context: Context) {
         val VOICE_RATE = floatPreferencesKey("teacher_voice_rate")
         val VOICE_PITCH = floatPreferencesKey("teacher_voice_pitch")
         val AUTO_SPEAK = booleanPreferencesKey("teacher_auto_speak")
+        val VOICE_MODE = stringPreferencesKey("teacher_voice_mode")
+        val CUSTOM_VOICE_ID = stringPreferencesKey("teacher_custom_voice_id")
+        val CUSTOM_VOICE_TITLE = stringPreferencesKey("teacher_custom_voice_title")
+        val CUSTOM_VOICE_MODEL = stringPreferencesKey("teacher_custom_voice_model")
     }
 }

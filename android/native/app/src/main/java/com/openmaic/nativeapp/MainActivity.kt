@@ -239,6 +239,14 @@ private fun OpenMaicApp() {
                     onTeacherRateChange = settingsViewModel::onTeacherRateChange,
                     onTeacherPitchChange = settingsViewModel::onTeacherPitchChange,
                     onTeacherAutoSpeakChange = settingsViewModel::onTeacherAutoSpeakChange,
+                    onTeacherVoiceModeChange = settingsViewModel::onTeacherVoiceModeChange,
+                    onFishKeyChange = settingsViewModel::onFishKeyChange,
+                    onCustomVoiceTitleChange = settingsViewModel::onCustomVoiceTitleChange,
+                    onCustomVoiceModelChange = settingsViewModel::onCustomVoiceModelChange,
+                    onVoiceSamplePicked = settingsViewModel::onVoiceSamplePicked,
+                    onVoiceSampleCleared = settingsViewModel::onVoiceSampleCleared,
+                    onCloneVoice = settingsViewModel::cloneCustomVoice,
+                    onClearFishKey = settingsViewModel::clearFishKey,
                     onSaveTeacher = settingsViewModel::saveTeacher,
                 )
             }

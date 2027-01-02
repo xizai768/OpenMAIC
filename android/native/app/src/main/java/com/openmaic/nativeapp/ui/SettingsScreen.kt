@@ -30,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,15 +52,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmaic.nativeapp.provider.ConnectionTestResult
+import com.openmaic.nativeapp.settings.FishAudioClient
 import com.openmaic.nativeapp.settings.SettingsUiState
 import com.openmaic.nativeapp.settings.TeacherAvatars
 import com.openmaic.nativeapp.settings.TeacherStyles
+import com.openmaic.nativeapp.settings.TeacherVoiceModes
+import com.openmaic.nativeapp.settings.VoiceSampleStore
 import java.util.Locale
 
 @Composable
@@ -80,18 +86,68 @@ fun SettingsScreen(
     onTeacherRateChange: (Float) -> Unit,
     onTeacherPitchChange: (Float) -> Unit,
     onTeacherAutoSpeakChange: (Boolean) -> Unit,
+    onTeacherVoiceModeChange: (String) -> Unit,
+    onFishKeyChange: (String) -> Unit,
+    onCustomVoiceTitleChange: (String) -> Unit,
+    onCustomVoiceModelChange: (String) -> Unit,
+    onVoiceSamplePicked: (Uri) -> Unit,
+    onVoiceSampleCleared: () -> Unit,
+    onCloneVoice: () -> Unit,
+    onClearFishKey: () -> Unit,
     onSaveTeacher: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val speaker = rememberTeacherSpeaker()
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val avatarPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) onTeacherAvatarPicked(uri)
     }
+    val voiceSamplePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) onVoiceSamplePicked(uri)
+    }
     var showVoiceDialog by remember { mutableStateOf(false) }
+    var voiceConsent by remember { mutableStateOf(false) }
+    var lastVoiceNotice by remember { mutableStateOf(uiState.voiceNotice) }
+    var lastTeacherNotice by remember { mutableStateOf(uiState.teacherNotice) }
     val teacher = uiState.teacher
+    val voiceBusy = uiState.teacherSaving || uiState.voiceCloning || uiState.voiceSampleImporting
+    LaunchedEffect(uiState.voiceSample?.path) {
+        voiceConsent = false
+    }
+    LaunchedEffect(speaker.error) {
+        speaker.error?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            speaker.clearError()
+        }
+    }
+    LaunchedEffect(uiState.voiceNotice) {
+        val notice = uiState.voiceNotice
+        if (notice != null && notice != lastVoiceNotice) {
+            Toast.makeText(context, notice.message, Toast.LENGTH_LONG).show()
+        }
+        if (notice != lastVoiceNotice) {
+            lastVoiceNotice = notice
+        }
+    }
+    LaunchedEffect(uiState.teacherNotice) {
+        val notice = uiState.teacherNotice
+        if (notice != null && notice != lastTeacherNotice) {
+            val message = if (notice.detail.isNullOrBlank()) {
+                notice.message
+            } else {
+                "${notice.message}：${notice.detail}"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+        if (notice != lastTeacherNotice) {
+            lastTeacherNotice = notice
+        }
+    }
     val currentVoiceLabel = when {
         teacher.voiceName.isBlank() -> "跟随系统默认"
         !speaker.ready -> "正在加载系统语音…"
@@ -339,46 +395,292 @@ fun SettingsScreen(
         ) {
             Column(Modifier.padding(18.dp)) {
                 Text("声音", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 18.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "使用手机系统自带的文字转语音，不会上传录音。不同手机可用的中文语音不同。",
-                    color = Muted,
-                    fontSize = 12.sp,
-                    lineHeight = 19.sp,
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("语音", color = Muted, fontSize = 12.sp)
-                        Spacer(Modifier.height(2.dp))
-                        Text(currentVoiceLabel, color = Ink, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !teacher.usesCustomVoice,
+                        onClick = { onTeacherVoiceModeChange(TeacherVoiceModes.SYSTEM) },
+                        enabled = !voiceBusy,
+                        label = { Text("手机语音") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilterChip(
+                        selected = teacher.usesCustomVoice,
+                        onClick = { onTeacherVoiceModeChange(TeacherVoiceModes.CUSTOM) },
+                        enabled = !voiceBusy,
+                        label = { Text("自定义音色") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                if (!teacher.usesCustomVoice) {
+                    Text(
+                        "使用手机系统自带的文字转语音，不上传朗读文字。不同手机可用的中文语音不同。",
+                        color = Muted,
+                        fontSize = 12.sp,
+                        lineHeight = 19.sp,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("语音", color = Muted, fontSize = 12.sp)
+                            Spacer(Modifier.height(2.dp))
+                            Text(currentVoiceLabel, color = Ink, fontSize = 14.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { showVoiceDialog = true },
+                            enabled = !voiceBusy,
+                        ) {
+                            Text("选择语音")
+                        }
+                    }
+                    if (!speaker.ready && !speaker.failed) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("正在加载系统语音…", color = Muted, fontSize = 12.sp)
+                    }
+                    if (speaker.failed) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "当前设备没有可用的文字转语音引擎，请在系统设置中检查或安装中文语音。",
+                            color = Color(0xFF9B4A00),
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                        )
+                    } else if (speaker.ready && speaker.voices.isEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "没有检测到中文语音。可以继续使用“跟随系统默认”，或在系统设置中安装中文 TTS。",
+                            color = Color(0xFF9B4A00),
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                } else {
+                    Text(
+                        "用你提供的录音克隆一个音色，再由 Fish Audio 在线朗读。录音和朗读文字会发送给 Fish Audio；使用时需要联网。",
+                        color = Muted,
+                        fontSize = 12.sp,
+                        lineHeight = 19.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("当前音色", color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (teacher.customVoiceId.isNotBlank()) {
+                            teacher.customVoiceTitle.ifBlank { "我的声音" }
+                        } else {
+                            "还没有克隆音色"
+                        },
+                        color = if (teacher.customVoiceId.isNotBlank()) Ink else Muted,
+                        fontSize = 14.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = uiState.fishKeyInput,
+                        onValueChange = onFishKeyChange,
+                        label = { Text("Fish Audio API Key") },
+                        placeholder = {
+                            Text(
+                                if (uiState.hasFishKey) "已保存（不显示），输入新 Key 可替换"
+                                else "填写 Fish Audio API Key",
+                            )
+                        },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        enabled = !voiceBusy,
+                        supportingText = {
+                            Text("使用 Android Keystore 加密保存在本机；点“保存老师设置”后生效。Scoped Key 需包含语音合成和音色模型权限。")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        TextButton(
+                            onClick = { uriHandler.openUri(FISH_AUDIO_KEY_URL) },
+                            contentPadding = PaddingValues(0.dp),
+                        ) {
+                            Text("获取 API Key")
+                        }
+                        if (uiState.hasFishKey) {
+                            TextButton(
+                                onClick = onClearFishKey,
+                                enabled = !voiceBusy,
+                                contentPadding = PaddingValues(0.dp),
+                            ) {
+                                Text("清除已保存的 Key", color = Muted)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedTextField(
+                        value = teacher.customVoiceTitle,
+                        onValueChange = onCustomVoiceTitleChange,
+                        label = { Text("音色名称") },
+                        placeholder = { Text("例如：我的声音") },
+                        singleLine = true,
+                        enabled = !voiceBusy,
+                        supportingText = { Text("最多 40 字") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("参考录音", color = Muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(6.dp))
+                    uiState.voiceSample?.let { sample ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFFF3F6F5),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(sample.displayName, color = Ink, fontSize = 13.sp)
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        buildString {
+                                            append(formatSampleSize(sample.sizeBytes))
+                                            sample.durationLabel?.let { append(" · 时长 $it") }
+                                        },
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                    )
+                                    if (sample.durationMs != null &&
+                                        sample.durationMs < VoiceSampleStore.RECOMMENDED_MIN_DURATION_MS
+                                    ) {
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            "录音较短，建议至少 10 秒；太短可能影响克隆效果。",
+                                            color = Color(0xFF9B4A00),
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp,
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = onVoiceSampleCleared,
+                                    enabled = !voiceBusy,
+                                    contentPadding = PaddingValues(0.dp),
+                                ) {
+                                    Text("移除", color = Muted)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
                     }
                     OutlinedButton(
-                        onClick = { showVoiceDialog = true },
-                        enabled = !uiState.teacherSaving,
+                        onClick = { voiceSamplePicker.launch("audio/*") },
+                        enabled = !voiceBusy,
                     ) {
-                        Text("选择语音")
+                        if (uiState.voiceSampleImporting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            when {
+                                uiState.voiceSampleImporting -> "读取录音中…"
+                                uiState.voiceSample == null -> "选择录音文件"
+                                else -> "更换录音"
+                            },
+                        )
                     }
-                }
-                if (!speaker.ready && !speaker.failed) {
-                    Spacer(Modifier.height(6.dp))
-                    Text("正在加载系统语音…", color = Muted, fontSize = 12.sp)
-                }
-                if (speaker.failed) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        "当前设备没有可用的文字转语音引擎，请在系统设置中检查或安装中文语音。",
-                        color = Color(0xFF9B4A00),
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
+                        "建议 10–60 秒、清晰的单人声音，最多 20 MB；支持 WAV、MP3、M4A、OPUS 等格式。可以先用手机录音机录好再选择。",
+                        color = Muted,
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp,
                     )
-                } else if (speaker.ready && speaker.voices.isEmpty()) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.Top) {
+                        Checkbox(
+                            checked = voiceConsent,
+                            onCheckedChange = { voiceConsent = it },
+                            enabled = uiState.voiceSample != null && !voiceBusy,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "我确认这是我自己或已获授权使用的声音",
+                                color = Ink,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                            )
+                            Text(
+                                "请勿克隆未经授权的声音，包括演员或游戏角色的配音。",
+                                color = Muted,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    val hasKey = uiState.hasFishKey || uiState.fishKeyInput.isNotBlank()
+                    Button(
+                        onClick = onCloneVoice,
+                        enabled = !voiceBusy &&
+                            uiState.voiceSample != null &&
+                            voiceConsent &&
+                            hasKey,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (uiState.voiceCloning) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            when {
+                                uiState.voiceCloning -> "正在克隆…"
+                                teacher.customVoiceId.isNotBlank() -> "用这段录音重新克隆"
+                                else -> "克隆我的音色"
+                            },
+                        )
+                    }
                     Text(
-                        "没有检测到中文语音。可以继续使用“跟随系统默认”，或在系统设置中安装中文 TTS。",
-                        color = Color(0xFF9B4A00),
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
+                        "克隆成功后，参考录音会从本机缓存删除，音色模型保存在你的 Fish Audio 账户；重新克隆不会自动删除旧音色。克隆是否收费、额度如何计算，以 Fish Audio 官网为准。",
+                        color = Muted,
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("朗读模型", color = Muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = teacher.customVoiceModel != FishAudioClient.MODEL_STANDARD,
+                            onClick = { onCustomVoiceModelChange(FishAudioClient.MODEL_FREE) },
+                            enabled = !voiceBusy,
+                            label = { Text("免费测试") },
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilterChip(
+                            selected = teacher.customVoiceModel == FishAudioClient.MODEL_STANDARD,
+                            onClick = { onCustomVoiceModelChange(FishAudioClient.MODEL_STANDARD) },
+                            enabled = !voiceBusy,
+                            label = { Text("标准（计费）") },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (teacher.customVoiceModel == FishAudioClient.MODEL_STANDARD) {
+                            "s3-pro：按 Fish Audio 用量计费，约 $0.045 / 1000 个汉字（以官网为准）。"
+                        } else {
+                            "s3-pro-free：免费测试模型，有公平使用限制；如果受限可切换到标准模型。"
+                        },
+                        color = Muted,
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp,
                     )
                 }
                 Spacer(Modifier.height(14.dp))
@@ -386,23 +688,36 @@ fun SettingsScreen(
                     label = "语速",
                     value = teacher.voiceRate,
                     range = 0.5f..2.0f,
-                    enabled = !uiState.teacherSaving,
+                    enabled = !voiceBusy,
                     onChange = onTeacherRateChange,
                 )
-                LabeledSlider(
-                    label = "音调",
-                    value = teacher.voicePitch,
-                    range = 0.5f..2.0f,
-                    enabled = !uiState.teacherSaving,
-                    onChange = onTeacherPitchChange,
-                )
+                if (!teacher.usesCustomVoice) {
+                    LabeledSlider(
+                        label = "音调",
+                        value = teacher.voicePitch,
+                        range = 0.5f..2.0f,
+                        enabled = !voiceBusy,
+                        onChange = onTeacherPitchChange,
+                    )
+                } else {
+                    Text(
+                        "音色由参考录音决定，自定义音色不能调音调；可以调整语速。",
+                        color = Muted,
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("自动朗读老师回复", color = Ink, fontSize = 14.sp)
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            "开启后，课堂里每次回复完成会自动朗读；也可以点回复上的喇叭手动朗读。",
+                            if (teacher.usesCustomVoice) {
+                                "开启后，每条新回复会自动发给 Fish Audio 合成并朗读，可能产生费用或受免费额度限制；也可以点回复上的喇叭手动朗读。"
+                            } else {
+                                "开启后，课堂里每次回复完成会自动朗读；也可以点回复上的喇叭手动朗读。"
+                            },
                             color = Muted,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
@@ -411,36 +726,29 @@ fun SettingsScreen(
                     Switch(
                         checked = teacher.autoSpeak,
                         onCheckedChange = onTeacherAutoSpeakChange,
-                        enabled = !uiState.teacherSaving,
+                        enabled = !voiceBusy,
                     )
+                }
+                if (speaker.busy) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("正在合成或播放自定义语音…", color = Accent, fontSize = 12.sp)
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = {
                             val sample = "你好，我是${teacher.displayName}。${teacher.style.instruction}现在开始学习吧。"
-                            val ok = speaker.speak(
-                                sample,
-                                teacher.voiceName,
-                                teacher.voiceRate,
-                                teacher.voicePitch,
-                            )
-                            if (!ok) {
-                                Toast.makeText(
-                                    context,
-                                    "系统语音不可用，请检查文字转语音设置",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
+                            speaker.speak(sample, teacher, uiState.fishKeyInput)
                         },
-                        enabled = !uiState.teacherSaving,
+                        enabled = !voiceBusy &&
+                            (!teacher.usesCustomVoice || teacher.customVoiceId.isNotBlank()),
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("试听")
                     }
                     Button(
                         onClick = onSaveTeacher,
-                        enabled = !uiState.teacherSaving && !uiState.avatarImporting,
+                        enabled = !voiceBusy && !uiState.avatarImporting,
                         modifier = Modifier.weight(1f),
                     ) {
                         if (uiState.teacherSaving) {
@@ -455,6 +763,10 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+        uiState.voiceNotice?.let { result ->
+            Spacer(Modifier.height(14.dp))
+            ResultSurface(result)
         }
         uiState.teacherNotice?.let { result ->
             Spacer(Modifier.height(14.dp))
@@ -598,3 +910,12 @@ private fun VoiceOptionRow(
         }
     }
 }
+
+private const val FISH_AUDIO_KEY_URL = "https://fish.audio/app/developers/get-started/"
+
+private fun formatSampleSize(bytes: Long): String =
+    if (bytes >= 1024L * 1024L) {
+        String.format(Locale.getDefault(), "%.2f MB", bytes / (1024.0 * 1024.0))
+    } else {
+        String.format(Locale.getDefault(), "%.0f KB", bytes / 1024.0)
+    }
