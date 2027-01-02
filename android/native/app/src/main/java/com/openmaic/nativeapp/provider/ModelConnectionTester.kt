@@ -47,7 +47,7 @@ class ModelConnectionTester(
                         response.isSuccessful ->
                             return@withContext ConnectionTestResult(true, "连接成功（/models 可用）")
                         response.code == 404 || response.code == 405 -> Unit
-                        else -> return@withContext failureFrom(response.code, response.body?.string())
+                        else -> return@withContext failureFrom(response.code, readErrorDetail(response))
                     }
                 }
 
@@ -71,7 +71,7 @@ class ModelConnectionTester(
                     if (response.isSuccessful) {
                         ConnectionTestResult(true, "连接成功（对话接口可用）")
                     } else {
-                        failureFrom(response.code, response.body?.string())
+                        failureFrom(response.code, readErrorDetail(response))
                     }
                 }
             } catch (e: IOException) {
@@ -86,18 +86,9 @@ class ModelConnectionTester(
         }
 
     private fun failureFrom(status: Int, body: String?): ConnectionTestResult {
-        val message = when {
-            status == 401 -> "API Key 无效或未授权（401）"
-            status == 403 -> "没有访问权限（403），请检查 Key 的权限或账户状态"
-            status == 404 -> "接口不存在（404），请检查 Base URL 是否包含正确路径（如 /v1）"
-            status == 405 -> "请求方法不被支持（405），请检查 Base URL"
-            status == 429 -> "请求被限流或额度不足（429），请稍后再试"
-            status in 500..599 -> "模型服务暂时不可用（$status），请稍后再试"
-            else -> "请求失败（HTTP $status）"
-        }
         return ConnectionTestResult(
             false,
-            message,
+            providerFailureMessage(status),
             body?.trim()?.take(300)?.takeIf { it.isNotEmpty() },
         )
     }

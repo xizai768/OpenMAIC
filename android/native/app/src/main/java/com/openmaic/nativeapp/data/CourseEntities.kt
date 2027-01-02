@@ -1,0 +1,50 @@
+package com.openmaic.nativeapp.data
+
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.Relation
+
+@Entity(tableName = "courses")
+data class CourseEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val topic: String,
+    val goal: String,
+    val level: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "chapters",
+    foreignKeys = [
+        ForeignKey(
+            entity = CourseEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["courseId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("courseId")],
+)
+data class ChapterEntity(
+    @PrimaryKey val id: String,
+    val courseId: String,
+    val orderIndex: Int,
+    val title: String,
+    val objectives: List<String>,
+)
+
+data class CourseWithChapters(
+    @Embedded val course: CourseEntity,
+    @Relation(parentColumn = "id", entityColumn = "courseId")
+    val chapters: List<ChapterEntity>,
+)
+
+data class CourseSummary(
+    @Embedded val course: CourseEntity,
+    val chapterCount: Int,
+)
