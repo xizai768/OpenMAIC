@@ -145,7 +145,8 @@ object MaterialParsers {
                 .toList()
             if (sheets.isEmpty()) throw MaterialParseException("不是有效的 Excel(.xlsx) 文档")
             val out = CappedText()
-            sheets.forEachIndexed { sheetIndex, (number, name) ->
+            for (sheetIndex in sheets.indices) {
+                val (number, name) = sheets[sheetIndex]
                 val bytes = readZipEntry(zip, name, MAX_XML_BYTES) {
                     MaterialParseException("无法读取 Excel(.xlsx) 文档")
                 }
