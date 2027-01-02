@@ -155,7 +155,7 @@ fun HomeScreen(
                             onToggleFavorite(summary.course.id, !summary.course.favorite)
                         },
                         onDelete = { pendingDelete = summary },
-                        deleting = deletingCourseId == summary.course.id,
+                        deleting = deletingCourseId != null,
                     )
                 }
             }
@@ -217,14 +217,13 @@ internal fun CourseCard(
                 if (onDelete != null) {
                     Box {
                         IconButton(
-                            onClick = { menuExpanded = true },
-                            enabled = !deleting,
+                            onClick = { if (!deleting) menuExpanded = true },
                             modifier = Modifier.size(30.dp),
                         ) {
                             Icon(
                                 Icons.Default.MoreVert,
                                 contentDescription = "课程操作",
-                                tint = Muted,
+                                tint = if (deleting) Muted.copy(alpha = 0.38f) else Muted,
                                 modifier = Modifier.size(19.dp),
                             )
                         }

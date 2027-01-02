@@ -100,7 +100,7 @@ fun FavoritesScreen(
                             onToggleCourseFavorite(summary.course.id, !summary.course.favorite)
                         },
                         onDelete = { pendingDelete = summary },
-                        deleting = deletingCourseId == summary.course.id,
+                        deleting = deletingCourseId != null,
                     )
                 }
             }

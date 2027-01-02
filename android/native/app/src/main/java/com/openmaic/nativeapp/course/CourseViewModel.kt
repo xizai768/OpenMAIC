@@ -320,10 +320,12 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteCourse(courseId: String) {
         if (_uiState.value.deletingCourseId != null) return
+        val wasSelected = _uiState.value.selectedCourse?.course?.id == courseId
         _uiState.update { it.copy(deletingCourseId = courseId, courseDeleteError = null) }
         viewModelScope.launch {
             try {
-                if (_uiState.value.selectedCourse?.course?.id == courseId) {
+                repository.deleteCourse(courseId)
+                if (wasSelected) {
                     detailJob?.cancel()
                     detailJob = null
                     courseMaterialJob?.cancel()
@@ -331,9 +333,8 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                     closeClassroomJobs()
                     closePracticeJobs()
                 }
-                repository.deleteCourse(courseId)
                 _uiState.update { state ->
-                    if (state.selectedCourse?.course?.id == courseId) {
+                    if (wasSelected || state.selectedCourse?.course?.id == courseId) {
                         state.copy(
                             selectedCourse = null,
                             classroom = null,
@@ -360,6 +361,12 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }
+        }
+    }
+
+    fun clearCourseDeleteError() {
+        _uiState.update { state ->
+            if (state.courseDeleteError == null) state else state.copy(courseDeleteError = null)
         }
     }
 

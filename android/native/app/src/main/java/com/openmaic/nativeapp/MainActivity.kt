@@ -111,6 +111,7 @@ private fun OpenMaicApp() {
                     NavigationBarItem(
                         selected = selected == index,
                         onClick = {
+                            if (selected != index) courseViewModel.clearCourseDeleteError()
                             if (showingCourse) courseViewModel.closeCourse()
                             if (index != 0) courseViewModel.closeCreate()
                             if (selected == 3 && index != 3) {
