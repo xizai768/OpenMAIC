@@ -1,6 +1,7 @@
 package com.openmaic.nativeapp.course
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.openmaic.nativeapp.data.AppDatabase
@@ -9,10 +10,17 @@ import com.openmaic.nativeapp.data.CourseRepository
 import com.openmaic.nativeapp.data.CourseSummary
 import com.openmaic.nativeapp.data.CourseWithChapters
 import com.openmaic.nativeapp.data.ExerciseEntity
+import com.openmaic.nativeapp.data.FavoriteMessageRow
+import com.openmaic.nativeapp.data.NewMaterial
+import com.openmaic.nativeapp.materials.MaterialExtractor
+import com.openmaic.nativeapp.materials.MaterialKind
+import com.openmaic.nativeapp.materials.MaterialParseException
+import com.openmaic.nativeapp.materials.MaterialTypes
 import com.openmaic.nativeapp.provider.ChatMessage
 import com.openmaic.nativeapp.provider.OpenAiCompatibleClient
 import com.openmaic.nativeapp.provider.ProviderRequestException
 import com.openmaic.nativeapp.settings.ProviderSettingsStore
+import com.openmaic.nativeapp.settings.TeacherSettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +30,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 data class ClassroomState(
     val chapterIndex: Int = 0,
@@ -29,6 +38,7 @@ data class ClassroomState(
     val streaming: String = "",
     val busy: Boolean = false,
     val error: String? = null,
+    val loaded: Boolean = false,
 )
 
 data class PracticeState(
@@ -40,6 +50,19 @@ data class PracticeState(
     val generationError: String? = null,
     val gradingError: String? = null,
 )
+
+data class MaterialDraft(
+    val id: String,
+    val name: String,
+    val kind: MaterialKind,
+    val sizeBytes: Long,
+    val extracting: Boolean = true,
+    val text: String = "",
+    val note: String = "",
+    val error: String? = null,
+) {
+    val charCount: Int get() = text.length
+}
 
 data class CourseUiState(
     val courses: List<CourseSummary> = emptyList(),
@@ -53,6 +76,11 @@ data class CourseUiState(
     val selectedCourse: CourseWithChapters? = null,
     val classroom: ClassroomState? = null,
     val practice: PracticeState? = null,
+    val createMaterials: List<MaterialDraft> = emptyList(),
+    val courseMaterialImporting: Boolean = false,
+    val courseMaterialError: String? = null,
+    val favoriteMessages: List<FavoriteMessageRow> = emptyList(),
+    val favoriteError: String? = null,
 ) {
     companion object {
         val LEVELS = listOf("基础", "进阶", "挑战")
@@ -62,6 +90,8 @@ data class CourseUiState(
 class CourseViewModel(app: Application) : AndroidViewModel(app) {
     private val repository = CourseRepository(AppDatabase.getInstance(app))
     private val providerStore = ProviderSettingsStore(app)
+    private val teacherStore = TeacherSettingsStore(app)
+    private val materialExtractor = MaterialExtractor(app)
     private val generator = CourseGenerator()
     private val chatClient = OpenAiCompatibleClient()
     private val exerciseGenerator = ExerciseGenerator(chatClient)
@@ -79,6 +109,9 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
     private var practiceInitJob: Job? = null
     private var practiceGenJob: Job? = null
     private var practiceGradeJob: Job? = null
+    private var createMaterialJob: Job? = null
+    private var courseMaterialJob: Job? = null
+    private var pendingFavoriteClassroom: Pair<String, Int>? = null
 
     init {
         viewModelScope.launch {
@@ -97,6 +130,11 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        viewModelScope.launch {
+            repository.observeFavoriteMessages().collect { rows ->
+                _uiState.update { it.copy(favoriteMessages = rows) }
+            }
+        }
     }
 
     fun openCreate() {
@@ -106,7 +144,16 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
     fun closeCreate() {
         generationJob?.cancel()
         generationJob = null
-        _uiState.update { it.copy(creating = false, generating = false, createError = null) }
+        createMaterialJob?.cancel()
+        createMaterialJob = null
+        _uiState.update {
+            it.copy(
+                creating = false,
+                generating = false,
+                createError = null,
+                createMaterials = emptyList(),
+            )
+        }
     }
 
     fun onTopicChange(value: String) {
@@ -121,11 +168,97 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
         _uiState.update { it.copy(level = value) }
     }
 
+    fun importCreateMaterials(uris: List<Uri>) {
+        if (uris.isEmpty() || _uiState.value.generating) return
+        if (createMaterialJob?.isActive == true) return
+        createMaterialJob = viewModelScope.launch {
+            uris.forEachIndexed { index, uri ->
+                val id = UUID.randomUUID().toString()
+                val info = try {
+                    materialExtractor.describe(uri)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _uiState.update { state ->
+                        state.copy(
+                            createMaterials = state.createMaterials + MaterialDraft(
+                                id = id,
+                                name = "文件 ${index + 1}",
+                                kind = MaterialKind.UNKNOWN,
+                                sizeBytes = 0,
+                                extracting = false,
+                                error = e.message ?: "无法读取这个文件",
+                            ),
+                        )
+                    }
+                    return@forEachIndexed
+                }
+                val kind = MaterialTypes.detect(info.name, info.mime)
+                _uiState.update { state ->
+                    state.copy(
+                        createMaterials = state.createMaterials + MaterialDraft(
+                            id = id,
+                            name = info.name,
+                            kind = kind,
+                            sizeBytes = info.sizeBytes,
+                        ),
+                    )
+                }
+                try {
+                    val result = materialExtractor.extract(uri, info)
+                    updateCreateMaterial(id) {
+                        it.copy(
+                            extracting = false,
+                            text = result.text,
+                            note = result.note,
+                            error = null,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    updateCreateMaterial(id) {
+                        it.copy(
+                            extracting = false,
+                            error = when (e) {
+                                is MaterialParseException -> e.message ?: "导入失败"
+                                else -> "导入失败，请重试"
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun removeCreateMaterial(id: String) {
+        if (_uiState.value.generating) return
+        _uiState.update { state ->
+            state.copy(createMaterials = state.createMaterials.filterNot { it.id == id })
+        }
+    }
+
+    private fun updateCreateMaterial(id: String, transform: (MaterialDraft) -> MaterialDraft) {
+        _uiState.update { state ->
+            if (state.createMaterials.none { it.id == id }) return@update state
+            state.copy(
+                createMaterials = state.createMaterials.map { draft ->
+                    if (draft.id == id) transform(draft) else draft
+                },
+            )
+        }
+    }
+
     fun openCourse(id: String) {
         detailJob?.cancel()
         detailJob = viewModelScope.launch {
             repository.observeCourse(id).collect { course ->
                 _uiState.update { it.copy(selectedCourse = course) }
+                val pending = pendingFavoriteClassroom
+                if (course != null && pending != null && pending.first == id) {
+                    pendingFavoriteClassroom = null
+                    openClassroomAt(pending.second)
+                }
             }
         }
     }
@@ -133,17 +266,128 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
     fun closeCourse() {
         detailJob?.cancel()
         detailJob = null
+        pendingFavoriteClassroom = null
+        courseMaterialJob?.cancel()
+        courseMaterialJob = null
         closeClassroomJobs()
         closePracticeJobs()
-        _uiState.update { it.copy(selectedCourse = null, classroom = null, practice = null) }
+        _uiState.update {
+            it.copy(
+                selectedCourse = null,
+                classroom = null,
+                practice = null,
+                courseMaterialImporting = false,
+                courseMaterialError = null,
+            )
+        }
+    }
+
+    fun openFavoriteMessage(courseId: String, chapterIndex: Int) {
+        pendingFavoriteClassroom = courseId to chapterIndex
+        viewModelScope.launch {
+            runCatching { repository.setCurrentChapter(courseId, chapterIndex) }
+            openCourse(courseId)
+        }
+    }
+
+    fun toggleCourseFavorite(courseId: String, favorite: Boolean) {
+        viewModelScope.launch {
+            runCatching { repository.setCourseFavorite(courseId, favorite) }
+                .onSuccess { _uiState.update { it.copy(favoriteError = null) } }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(favoriteError = error.message ?: "收藏保存失败，请重试")
+                    }
+                }
+        }
+    }
+
+    fun toggleMessageFavorite(messageId: String, favorite: Boolean) {
+        viewModelScope.launch {
+            runCatching { repository.setMessageFavorite(messageId, favorite) }
+                .onSuccess { _uiState.update { it.copy(favoriteError = null) } }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(favoriteError = error.message ?: "收藏保存失败，请重试")
+                    }
+                }
+        }
+    }
+
+    fun importCourseMaterials(uris: List<Uri>) {
+        val course = _uiState.value.selectedCourse ?: return
+        if (uris.isEmpty() || courseMaterialJob?.isActive == true) return
+        courseMaterialJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(courseMaterialImporting = true, courseMaterialError = null)
+            }
+            val failures = ArrayList<String>()
+            try {
+                uris.forEachIndexed { index, uri ->
+                    val info = try {
+                        materialExtractor.describe(uri)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failures.add("文件 ${index + 1}：${e.message ?: "无法读取"}")
+                        return@forEachIndexed
+                    }
+                    try {
+                        val result = materialExtractor.extract(uri, info)
+                        repository.addMaterials(
+                            course.course.id,
+                            listOf(
+                                NewMaterial(
+                                    name = info.name,
+                                    kind = MaterialTypes.detect(info.name, info.mime).name,
+                                    sizeBytes = info.sizeBytes,
+                                    text = result.text,
+                                    note = result.note,
+                                ),
+                            ),
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failures.add(
+                            "「${info.name}」：${e.message ?: "导入失败"}",
+                        )
+                    }
+                }
+            } finally {
+                _uiState.update {
+                    it.copy(
+                        courseMaterialImporting = false,
+                        courseMaterialError = failures.takeIf { list -> list.isNotEmpty() }
+                            ?.joinToString("\n"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteCourseMaterial(materialId: String) {
+        viewModelScope.launch {
+            runCatching { repository.deleteMaterial(materialId) }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(courseMaterialError = error.message ?: "删除材料失败")
+                    }
+                }
+        }
     }
 
     fun generate() {
         val state = _uiState.value
         if (state.generating) return
+        if (state.createMaterials.any { it.extracting }) {
+            _uiState.update { it.copy(createError = "材料还在导入，请稍候再生成") }
+            return
+        }
         val topic = state.topic.trim()
-        if (topic.isEmpty()) {
-            _uiState.update { it.copy(createError = "请先输入学习主题或问题") }
+        val usableMaterials = state.createMaterials.filter { it.error == null && it.text.isNotBlank() }
+        if (topic.isEmpty() && usableMaterials.isEmpty()) {
+            _uiState.update { it.copy(createError = "请先输入学习主题或导入学习材料") }
             return
         }
         _uiState.update { it.copy(generating = true, createError = null) }
@@ -167,8 +411,25 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                     topic = topic,
                     goal = state.goal.trim(),
                     level = state.level,
+                    materials = usableMaterials.map {
+                        MaterialContent(it.name, it.text, it.note)
+                    },
                 )
-                val courseId = repository.savePlan(topic, state.goal.trim(), state.level, plan)
+                val courseId = repository.savePlan(
+                    topic = topic,
+                    goal = state.goal.trim(),
+                    level = state.level,
+                    plan = plan,
+                    materials = usableMaterials.map {
+                        NewMaterial(
+                            name = it.name,
+                            kind = it.kind.name,
+                            sizeBytes = it.sizeBytes,
+                            text = it.text,
+                            note = it.note,
+                        )
+                    },
+                )
                 _uiState.update {
                     it.copy(
                         generating = false,
@@ -176,6 +437,7 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                         topic = "",
                         goal = "",
                         createError = null,
+                        createMaterials = emptyList(),
                     )
                 }
                 openCourse(courseId)
@@ -194,9 +456,14 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openClassroom() {
         val course = _uiState.value.selectedCourse ?: return
+        openClassroomAt(course.course.currentChapterIndex)
+    }
+
+    private fun openClassroomAt(requestedIndex: Int) {
+        val course = _uiState.value.selectedCourse ?: return
         val chapters = course.chapters.sortedBy { it.orderIndex }
         if (chapters.isEmpty()) return
-        val index = course.course.currentChapterIndex.coerceIn(0, chapters.size - 1)
+        val index = requestedIndex.coerceIn(0, chapters.size - 1)
         closeClassroomJobs()
         _uiState.update { it.copy(classroom = ClassroomState(chapterIndex = index)) }
         observeChapter(course, index)
@@ -290,7 +557,7 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                 _uiState.update { s ->
                     val c = s.classroom
                     if (c == null || c.chapterIndex != chapterIndex) s
-                    else s.copy(classroom = c.copy(messages = messages))
+                    else s.copy(classroom = c.copy(messages = messages, loaded = true))
                 }
                 val current = _uiState.value.classroom ?: return@collect
                 if (messages.isEmpty() && !current.busy && autoStartKey != key) {
@@ -324,11 +591,22 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                 throw ProviderRequestException("请先在「设置」里配置 Base URL、模型名称和 API Key")
             }
             val history = if (opening) emptyList() else repository.getMessages(courseId, chapterIndex)
+            val teacher = teacherStore.settings.first()
+            val materials = materialContents(courseId)
+            val materialFocus = history.lastOrNull { it.role == "user" }?.content.orEmpty().take(1000)
             val requestMessages = buildList {
                 add(
                     ChatMessage(
                         "system",
-                        ClassroomPrompt.system(course.course, chapter, chapterIndex, chapters.size),
+                        ClassroomPrompt.system(
+                            course = course.course,
+                            chapter = chapter,
+                            chapterIndex = chapterIndex,
+                            chapterCount = chapters.size,
+                            teacher = teacher,
+                            materials = materials,
+                            materialFocus = materialFocus,
+                        ),
                     ),
                 )
                 if (opening) {
@@ -580,6 +858,7 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                     course = course.course,
                     chapter = chapter,
                     chapterIndex = chapterIndex,
+                    materials = materialContents(course.course.id),
                 )
                 repository.replaceExercises(course.course.id, chapterIndex, items)
                 val list = repository.getExercises(course.course.id, chapterIndex)
@@ -613,4 +892,8 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    private suspend fun materialContents(courseId: String): List<MaterialContent> =
+        repository.getMaterials(courseId)
+            .map { MaterialContent(it.name, it.text, it.note) }
 }

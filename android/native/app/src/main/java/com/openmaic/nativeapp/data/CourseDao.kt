@@ -46,6 +46,30 @@ interface CourseDao {
     @Query("UPDATE courses SET updatedAt = :updatedAt WHERE id = :courseId")
     suspend fun touchCourse(courseId: String, updatedAt: Long)
 
+    @Query("UPDATE courses SET favorite = :favorite WHERE id = :courseId")
+    suspend fun updateCourseFavorite(courseId: String, favorite: Boolean)
+
+    @Query("UPDATE classroom_messages SET favorite = :favorite WHERE id = :messageId")
+    suspend fun updateMessageFavorite(messageId: String, favorite: Boolean)
+
+    @Query(
+        "SELECT m.*, c.title AS courseTitle, ch.title AS chapterTitle " +
+            "FROM classroom_messages m " +
+            "JOIN courses c ON c.id = m.courseId " +
+            "LEFT JOIN chapters ch ON ch.courseId = m.courseId AND ch.orderIndex = m.chapterIndex " +
+            "WHERE m.favorite = 1 ORDER BY m.createdAt DESC, m.id DESC",
+    )
+    fun observeFavoriteMessages(): Flow<List<FavoriteMessageRow>>
+
+    @Query("SELECT * FROM materials WHERE courseId = :courseId ORDER BY createdAt ASC, id ASC")
+    suspend fun getMaterialsOnce(courseId: String): List<MaterialEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMaterials(materials: List<MaterialEntity>)
+
+    @Query("DELETE FROM materials WHERE id = :materialId")
+    suspend fun deleteMaterial(materialId: String)
+
     @Query(
         "SELECT * FROM exercises WHERE courseId = :courseId AND chapterIndex = :chapterIndex " +
             "ORDER BY orderIndex ASC, id ASC",

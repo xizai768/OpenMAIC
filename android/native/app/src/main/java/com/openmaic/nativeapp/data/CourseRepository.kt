@@ -16,6 +16,8 @@ class CourseRepository(private val db: AppDatabase) {
     fun observeMessages(courseId: String, chapterIndex: Int): Flow<List<ClassroomMessageEntity>> =
         dao.observeMessages(courseId, chapterIndex)
 
+    fun observeFavoriteMessages(): Flow<List<FavoriteMessageRow>> = dao.observeFavoriteMessages()
+
     suspend fun getMessages(courseId: String, chapterIndex: Int): List<ClassroomMessageEntity> =
         dao.getMessagesOnce(courseId, chapterIndex)
 
@@ -39,6 +41,42 @@ class CourseRepository(private val db: AppDatabase) {
     suspend fun setCurrentChapter(courseId: String, chapterIndex: Int) {
         val now = System.currentTimeMillis()
         db.withTransaction { dao.updateCurrentChapter(courseId, chapterIndex, now) }
+    }
+
+    suspend fun setCourseFavorite(courseId: String, favorite: Boolean) {
+        dao.updateCourseFavorite(courseId, favorite)
+    }
+
+    suspend fun setMessageFavorite(messageId: String, favorite: Boolean) {
+        dao.updateMessageFavorite(messageId, favorite)
+    }
+
+    suspend fun getMaterials(courseId: String): List<MaterialEntity> = dao.getMaterialsOnce(courseId)
+
+    suspend fun addMaterials(courseId: String, materials: List<NewMaterial>) {
+        if (materials.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val entities = materials.mapIndexed { index, material ->
+            MaterialEntity(
+                id = UUID.randomUUID().toString(),
+                courseId = courseId,
+                name = material.name,
+                kind = material.kind,
+                sizeBytes = material.sizeBytes,
+                text = material.text,
+                charCount = material.text.length,
+                note = material.note,
+                createdAt = now + index,
+            )
+        }
+        db.withTransaction {
+            dao.insertMaterials(entities)
+            dao.touchCourse(courseId, now)
+        }
+    }
+
+    suspend fun deleteMaterial(materialId: String) {
+        dao.deleteMaterial(materialId)
     }
 
     fun observeExercises(courseId: String, chapterIndex: Int): Flow<List<ExerciseEntity>> =
@@ -81,7 +119,13 @@ class CourseRepository(private val db: AppDatabase) {
         )
     }
 
-    suspend fun savePlan(topic: String, goal: String, level: String, plan: CoursePlan): String {
+    suspend fun savePlan(
+        topic: String,
+        goal: String,
+        level: String,
+        plan: CoursePlan,
+        materials: List<NewMaterial> = emptyList(),
+    ): String {
         val now = System.currentTimeMillis()
         val courseId = UUID.randomUUID().toString()
         val course = CourseEntity(
@@ -102,9 +146,25 @@ class CourseRepository(private val db: AppDatabase) {
                 objectives = chapter.objectives,
             )
         }
+        val materialEntities = materials.mapIndexed { index, material ->
+            MaterialEntity(
+                id = UUID.randomUUID().toString(),
+                courseId = courseId,
+                name = material.name,
+                kind = material.kind,
+                sizeBytes = material.sizeBytes,
+                text = material.text,
+                charCount = material.text.length,
+                note = material.note,
+                createdAt = now + index,
+            )
+        }
         db.withTransaction {
             dao.insertCourse(course)
             dao.insertChapters(chapters)
+            if (materialEntities.isNotEmpty()) {
+                dao.insertMaterials(materialEntities)
+            }
         }
         return courseId
     }

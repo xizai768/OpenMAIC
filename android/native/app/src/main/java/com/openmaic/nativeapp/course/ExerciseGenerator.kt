@@ -16,6 +16,7 @@ class ExerciseGenerator(
         course: CourseEntity,
         chapter: ChapterEntity,
         chapterIndex: Int,
+        materials: List<MaterialContent> = emptyList(),
     ): List<ExerciseItem> {
         val content = client.chatCompletion(
             baseUrlInput = baseUrl,
@@ -23,7 +24,7 @@ class ExerciseGenerator(
             apiKey = apiKey,
             messages = listOf(
                 ChatMessage("system", ExercisePrompt.SYSTEM),
-                ChatMessage("user", ExercisePrompt.user(course, chapter, chapterIndex)),
+                ChatMessage("user", ExercisePrompt.user(course, chapter, chapterIndex, materials)),
             ),
             temperature = 0.5,
         )

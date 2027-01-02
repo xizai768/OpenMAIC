@@ -13,10 +13,16 @@ object ExercisePrompt {
         - choice 的 options 是 4 个选项字符串，answerIndex 是正确选项的下标（从 0 开始）；
         - short 是简答题，referenceAnswer 是参考答案；
         - explanation 说明答案为什么正确；
-        - 使用简体中文，紧扣本章学习目标。
+        - 使用简体中文，紧扣本章学习目标；
+        - 如果提供了学习材料，题目应优先考查材料中的内容，不要编造材料外的事实。
     """.trimIndent()
 
-    fun user(course: CourseEntity, chapter: ChapterEntity, chapterIndex: Int): String = buildString {
+    fun user(
+        course: CourseEntity,
+        chapter: ChapterEntity,
+        chapterIndex: Int,
+        materials: List<MaterialContent> = emptyList(),
+    ): String = buildString {
         appendLine("课程：${course.title}")
         appendLine("章节：第 ${chapterIndex + 1} 章 ${chapter.title}")
         if (course.goal.isNotBlank()) appendLine("学习者目标：${course.goal}")
@@ -24,6 +30,19 @@ object ExercisePrompt {
         if (chapter.objectives.isNotEmpty()) {
             appendLine("本章学习目标：")
             chapter.objectives.forEach { appendLine("- $it") }
+        }
+        val materialBlock = MaterialPrompt.format(
+            materials = materials,
+            focus = buildString {
+                append(chapter.title)
+                chapter.objectives.forEach { append(' ').append(it) }
+            },
+            maxChars = 3000,
+        )
+        if (materialBlock.isNotBlank()) {
+            appendLine()
+            append(materialBlock)
+            appendLine()
         }
     }.trim()
 

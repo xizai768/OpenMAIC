@@ -10,15 +10,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,8 +39,12 @@ import com.openmaic.nativeapp.data.CourseSummary
 fun HomeScreen(
     courses: List<CourseSummary>,
     providerReady: Boolean,
+    teacherName: String,
+    teacherAvatarPreset: String,
+    teacherAvatarImage: String,
     onCreateClick: () -> Unit,
     onCourseClick: (String) -> Unit,
+    onToggleFavorite: (String, Boolean) -> Unit,
     onGoSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -44,6 +53,21 @@ fun HomeScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TeacherAvatar(
+                presetId = teacherAvatarPreset,
+                imageName = teacherAvatarImage,
+                size = 44.dp,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(teacherName, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text("你的 AI 学习伙伴", color = Muted, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
         Text(
             "把一个问题，变成一堂课。",
             fontSize = 27.sp,
@@ -108,6 +132,9 @@ fun HomeScreen(
                     CourseCard(
                         summary = summary,
                         onClick = { onCourseClick(summary.course.id) },
+                        onToggleFavorite = {
+                            onToggleFavorite(summary.course.id, !summary.course.favorite)
+                        },
                     )
                 }
             }
@@ -117,7 +144,11 @@ fun HomeScreen(
 }
 
 @Composable
-internal fun CourseCard(summary: CourseSummary, onClick: () -> Unit) {
+internal fun CourseCard(
+    summary: CourseSummary,
+    onClick: () -> Unit,
+    onToggleFavorite: (() -> Unit)? = null,
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -126,13 +157,29 @@ internal fun CourseCard(summary: CourseSummary, onClick: () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = Color.White),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text(
-                summary.course.title,
-                color = Ink,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 17.sp,
-                lineHeight = 24.sp,
-            )
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    summary.course.title,
+                    modifier = Modifier.weight(1f),
+                    color = Ink,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    lineHeight = 24.sp,
+                )
+                if (onToggleFavorite != null) {
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(
+                            if (summary.course.favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                            contentDescription = if (summary.course.favorite) "取消收藏" else "收藏课程",
+                            tint = if (summary.course.favorite) Accent else Muted,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 "${summary.course.level} · ${summary.chapterCount} 个章节",

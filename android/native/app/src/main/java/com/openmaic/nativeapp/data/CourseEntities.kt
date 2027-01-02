@@ -18,6 +18,7 @@ data class CourseEntity(
     val createdAt: Long,
     val updatedAt: Long,
     @ColumnInfo(defaultValue = "0") val currentChapterIndex: Int = 0,
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
 )
 
 @Entity(
@@ -44,6 +45,8 @@ data class CourseWithChapters(
     @Embedded val course: CourseEntity,
     @Relation(parentColumn = "id", entityColumn = "courseId")
     val chapters: List<ChapterEntity>,
+    @Relation(parentColumn = "id", entityColumn = "courseId")
+    val materials: List<MaterialEntity>,
 )
 
 data class CourseSummary(
@@ -70,6 +73,47 @@ data class ClassroomMessageEntity(
     val role: String,
     val content: String,
     val createdAt: Long,
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
+)
+
+@Entity(
+    tableName = "materials",
+    foreignKeys = [
+        ForeignKey(
+            entity = CourseEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["courseId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("courseId")],
+)
+data class MaterialEntity(
+    @PrimaryKey val id: String,
+    val courseId: String,
+    val name: String,
+    val kind: String,
+    val sizeBytes: Long,
+    val text: String,
+    val charCount: Int,
+    val note: String,
+    val createdAt: Long,
+)
+
+/** Material content ready to be stored together with a newly generated course. */
+data class NewMaterial(
+    val name: String,
+    val kind: String,
+    val sizeBytes: Long,
+    val text: String,
+    val note: String = "",
+)
+
+/** A favorited classroom message joined with the labels needed by the favorites tab. */
+data class FavoriteMessageRow(
+    @Embedded val message: ClassroomMessageEntity,
+    val courseTitle: String,
+    val chapterTitle: String?,
 )
 
 @Entity(

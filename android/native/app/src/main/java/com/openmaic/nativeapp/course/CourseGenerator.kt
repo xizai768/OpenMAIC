@@ -14,6 +14,7 @@ class CourseGenerator(
         topic: String,
         goal: String,
         level: String,
+        materials: List<MaterialContent> = emptyList(),
     ): CoursePlan {
         val content = client.chatCompletion(
             baseUrlInput = baseUrl,
@@ -21,7 +22,7 @@ class CourseGenerator(
             apiKey = apiKey,
             messages = listOf(
                 ChatMessage("system", CoursePrompt.SYSTEM),
-                ChatMessage("user", CoursePrompt.user(topic, goal, level)),
+                ChatMessage("user", CoursePrompt.user(topic, goal, level, materials)),
             ),
             temperature = 0.4,
         )

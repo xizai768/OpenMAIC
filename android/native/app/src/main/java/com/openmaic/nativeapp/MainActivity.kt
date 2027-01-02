@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -39,6 +40,7 @@ import com.openmaic.nativeapp.ui.Canvas
 import com.openmaic.nativeapp.ui.ClassroomScreen
 import com.openmaic.nativeapp.ui.CourseDetailScreen
 import com.openmaic.nativeapp.ui.CreateCourseScreen
+import com.openmaic.nativeapp.ui.FavoritesScreen
 import com.openmaic.nativeapp.ui.HomeScreen
 import com.openmaic.nativeapp.ui.Ink
 import com.openmaic.nativeapp.ui.LibraryScreen
@@ -71,7 +73,7 @@ private fun OpenMaicApp() {
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val courseViewModel: CourseViewModel = viewModel()
     val courseState by courseViewModel.uiState.collectAsStateWithLifecycle()
-    val tabs = listOf("学习空间", "课程库", "设置")
+    val tabs = listOf("学习", "课程", "收藏", "设置")
     val showingCourse = courseState.selectedCourse != null
     val showingClassroom = showingCourse && courseState.classroom != null
     val showingPractice = showingCourse && courseState.practice != null
@@ -103,6 +105,7 @@ private fun OpenMaicApp() {
                                 imageVector = when (index) {
                                     0 -> Icons.Default.AutoAwesome
                                     1 -> Icons.Default.Book
+                                    2 -> Icons.Default.Star
                                     else -> Icons.Default.Settings
                                 },
                                 contentDescription = label,
@@ -143,18 +146,30 @@ private fun OpenMaicApp() {
                 showingClassroom -> ClassroomScreen(
                     course = courseState.selectedCourse!!,
                     classroom = courseState.classroom!!,
+                    teacher = settingsState.teacher,
                     onBack = courseViewModel::closeClassroom,
                     onSend = courseViewModel::sendAnswer,
                     onRetry = courseViewModel::retryClassroom,
                     onPreviousChapter = { courseViewModel.goToChapter(-1) },
                     onNextChapter = { courseViewModel.goToChapter(1) },
+                    onToggleFavorite = courseViewModel::toggleMessageFavorite,
                 )
 
                 showingCourse -> CourseDetailScreen(
                     course = courseState.selectedCourse!!,
+                    importingMaterials = courseState.courseMaterialImporting,
+                    materialError = courseState.courseMaterialError,
                     onBack = courseViewModel::closeCourse,
                     onStartClassroom = courseViewModel::openClassroom,
                     onStartPractice = courseViewModel::openPractice,
+                    onToggleFavorite = { favorite ->
+                        courseViewModel.toggleCourseFavorite(
+                            courseState.selectedCourse!!.course.id,
+                            favorite,
+                        )
+                    },
+                    onImportMaterials = courseViewModel::importCourseMaterials,
+                    onDeleteMaterial = courseViewModel::deleteCourseMaterial,
                 )
 
                 showingCreate -> CreateCourseScreen(
@@ -164,28 +179,46 @@ private fun OpenMaicApp() {
                     generating = courseState.generating,
                     providerReady = courseState.providerReady,
                     error = courseState.createError,
+                    materials = courseState.createMaterials,
                     onTopicChange = courseViewModel::onTopicChange,
                     onGoalChange = courseViewModel::onGoalChange,
                     onLevelChange = courseViewModel::onLevelChange,
+                    onImportMaterials = courseViewModel::importCreateMaterials,
+                    onRemoveMaterial = courseViewModel::removeCreateMaterial,
                     onGenerate = courseViewModel::generate,
                     onCancel = courseViewModel::closeCreate,
                     onGoSettings = {
                         courseViewModel.closeCreate()
-                        selected = 2
+                        selected = 3
                     },
                 )
 
                 selected == 0 -> HomeScreen(
                     courses = courseState.courses.take(3),
                     providerReady = courseState.providerReady,
+                    teacherName = settingsState.teacher.displayName,
+                    teacherAvatarPreset = settingsState.teacher.avatarPreset,
+                    teacherAvatarImage = settingsState.teacher.avatarImage,
                     onCreateClick = courseViewModel::openCreate,
                     onCourseClick = courseViewModel::openCourse,
-                    onGoSettings = { selected = 2 },
+                    onToggleFavorite = courseViewModel::toggleCourseFavorite,
+                    onGoSettings = { selected = 3 },
                 )
 
                 selected == 1 -> LibraryScreen(
                     courses = courseState.courses,
                     onCourseClick = courseViewModel::openCourse,
+                    onToggleFavorite = courseViewModel::toggleCourseFavorite,
+                )
+
+                selected == 2 -> FavoritesScreen(
+                    courses = courseState.courses,
+                    messages = courseState.favoriteMessages,
+                    error = courseState.favoriteError,
+                    onCourseClick = courseViewModel::openCourse,
+                    onOpenMessage = courseViewModel::openFavoriteMessage,
+                    onToggleCourseFavorite = courseViewModel::toggleCourseFavorite,
+                    onToggleMessageFavorite = courseViewModel::toggleMessageFavorite,
                 )
 
                 else -> SettingsScreen(
@@ -196,6 +229,17 @@ private fun OpenMaicApp() {
                     onSave = settingsViewModel::save,
                     onTest = settingsViewModel::testConnection,
                     onClearApiKey = settingsViewModel::clearApiKey,
+                    onTeacherNameChange = settingsViewModel::onTeacherNameChange,
+                    onTeacherStyleChange = settingsViewModel::onTeacherStyleChange,
+                    onTeacherCustomPromptChange = settingsViewModel::onTeacherCustomPromptChange,
+                    onTeacherPresetChange = settingsViewModel::onTeacherPresetChange,
+                    onTeacherAvatarPicked = settingsViewModel::onTeacherAvatarPicked,
+                    onTeacherCustomAvatarRemoved = settingsViewModel::onTeacherCustomAvatarRemoved,
+                    onTeacherVoiceChange = settingsViewModel::onTeacherVoiceChange,
+                    onTeacherRateChange = settingsViewModel::onTeacherRateChange,
+                    onTeacherPitchChange = settingsViewModel::onTeacherPitchChange,
+                    onTeacherAutoSpeakChange = settingsViewModel::onTeacherAutoSpeakChange,
+                    onSaveTeacher = settingsViewModel::saveTeacher,
                 )
             }
         }

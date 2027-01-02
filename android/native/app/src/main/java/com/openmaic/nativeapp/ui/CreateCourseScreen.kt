@@ -1,5 +1,8 @@
 package com.openmaic.nativeapp.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,6 +28,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,6 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmaic.nativeapp.course.CourseUiState
+import com.openmaic.nativeapp.course.MaterialDraft
+import com.openmaic.nativeapp.materials.MaterialTypes
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,14 +52,23 @@ fun CreateCourseScreen(
     generating: Boolean,
     providerReady: Boolean,
     error: String?,
+    materials: List<MaterialDraft>,
     onTopicChange: (String) -> Unit,
     onGoalChange: (String) -> Unit,
     onLevelChange: (String) -> Unit,
+    onImportMaterials: (List<Uri>) -> Unit,
+    onRemoveMaterial: (String) -> Unit,
     onGenerate: () -> Unit,
     onCancel: () -> Unit,
     onGoSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) onImportMaterials(uris)
+    }
+    val importing = materials.any { it.extracting }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -101,6 +116,46 @@ fun CreateCourseScreen(
                 )
             }
         }
+        Spacer(Modifier.height(16.dp))
+        Text("学习材料（可选）", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "导入 PDF、照片或文档，AI 会结合材料设计课程。材料文字会发送给你配置的模型服务。",
+            color = Muted,
+            fontSize = 12.sp,
+            lineHeight = 19.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { picker.launch(arrayOf("*/*")) },
+            enabled = !generating && !importing,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (importing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(15.dp),
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (importing) "正在导入材料…" else "导入材料")
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(MaterialTypes.supportedHint(), color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+        materials.forEach { draft ->
+            Spacer(Modifier.height(8.dp))
+            MaterialRow(
+                name = draft.name,
+                kindLabel = draft.kind.label,
+                sizeBytes = draft.sizeBytes,
+                charCount = draft.charCount,
+                preview = draft.text.take(140),
+                note = draft.note,
+                error = draft.error,
+                extracting = draft.extracting,
+                onRemove = if (generating) null else ({ onRemoveMaterial(draft.id) }),
+            )
+        }
         if (!providerReady) {
             Spacer(Modifier.height(12.dp))
             Card(
@@ -141,7 +196,8 @@ fun CreateCourseScreen(
         Spacer(Modifier.height(16.dp))
         Button(
             onClick = onGenerate,
-            enabled = !generating && topic.isNotBlank(),
+            enabled = !generating && !importing &&
+                (topic.isNotBlank() || materials.any { it.error == null && it.text.isNotBlank() }),
             modifier = Modifier.fillMaxWidth(),
         ) {
             if (generating) {
@@ -157,6 +213,10 @@ fun CreateCourseScreen(
         if (generating) {
             Spacer(Modifier.height(8.dp))
             Text("正在请求模型设计课程大纲，请稍候…", color = Muted, fontSize = 13.sp)
+        }
+        if (importing && !generating) {
+            Spacer(Modifier.height(8.dp))
+            Text("正在提取材料文字，完成后即可生成课程。", color = Muted, fontSize = 13.sp)
         }
         Spacer(Modifier.height(18.dp))
     }
