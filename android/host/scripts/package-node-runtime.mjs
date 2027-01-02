@@ -116,6 +116,13 @@ for (const packageName of EXTERNAL_PACKAGES) {
   await readFile(path.join(packageDirectory, 'package.json'), 'utf8');
 }
 
+// Regression guard for the two nested ESM imports reported on real devices.
+// These must resolve from pi-agent-core itself, not merely exist at app root.
+const piAgentCore = path.join(nodeModules, '@earendil-works', 'pi-agent-core');
+for (const nestedDependency of ['ignore', 'yaml']) {
+  await readFile(path.join(piAgentCore, 'node_modules', ...nestedDependency.split('/'), 'package.json'), 'utf8');
+}
+
 console.log(
   `Packaged Next standalone, Runtime bundle, ${EXTERNAL_PACKAGES.length} external Runtime dependencies, and Android PGlite dependencies into android/host/public/nodejs`,
 );
