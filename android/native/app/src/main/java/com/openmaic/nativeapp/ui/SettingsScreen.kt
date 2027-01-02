@@ -98,6 +98,9 @@ fun SettingsScreen(
     onClearExternalTtsKey: () -> Unit,
     onCustomVoiceTitleChange: (String) -> Unit,
     onCustomVoiceModelChange: (String) -> Unit,
+    onExistingVoiceIdChange: (String) -> Unit,
+    onLoadExistingVoices: () -> Unit,
+    onUseExistingVoice: (String, String) -> Unit,
     onVoiceSamplePicked: (Uri) -> Unit,
     onVoiceSampleCleared: () -> Unit,
     onCloneVoice: () -> Unit,
@@ -119,12 +122,15 @@ fun SettingsScreen(
         if (uri != null) onVoiceSamplePicked(uri)
     }
     var showVoiceDialog by remember { mutableStateOf(false) }
+    var showExistingVoiceDialog by remember { mutableStateOf(false) }
     var voiceConsent by remember { mutableStateOf(false) }
     var lastVoiceNotice by remember { mutableStateOf(uiState.voiceNotice) }
     var lastTeacherNotice by remember { mutableStateOf(uiState.teacherNotice) }
     val teacher = uiState.teacher
     val voiceBusy = !uiState.teacherLoaded || uiState.teacherSaving || uiState.avatarImporting ||
-        uiState.voiceCloning || uiState.voiceSampleImporting
+        uiState.voiceCloning || uiState.voiceSampleImporting || uiState.voiceListing ||
+        uiState.usingExistingVoice
+    val hasFishKey = uiState.hasFishKey || uiState.fishKeyInput.isNotBlank()
     val externalEndpointReady = ExternalTtsEndpoint.resolve(teacher.externalTtsBaseUrl) != null
     val speechConfigReady = when {
         teacher.usesCustomVoice -> teacher.customVoiceId.isNotBlank()
@@ -488,7 +494,7 @@ fun SettingsScreen(
                     }
                 } else if (teacher.usesCustomVoice) {
                     Text(
-                        "用你提供的录音克隆一个音色，再由 Fish Audio 在线朗读。录音和朗读文字会发送给 Fish Audio；使用时需要联网。",
+                        "可以使用你在 Fish Audio 账户里已有的音色，也可以用一段录音克隆新音色，再由 Fish Audio 在线朗读。朗读文字会发送给 Fish Audio；使用时需要联网。",
                         color = Muted,
                         fontSize = 12.sp,
                         lineHeight = 19.sp,
@@ -500,7 +506,7 @@ fun SettingsScreen(
                         if (teacher.customVoiceId.isNotBlank()) {
                             teacher.customVoiceTitle.ifBlank { "我的声音" }
                         } else {
-                            "还没有克隆音色"
+                            "还没有可用音色"
                         },
                         color = if (teacher.customVoiceId.isNotBlank()) Ink else Muted,
                         fontSize = 14.sp,
@@ -544,11 +550,85 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "使用已有音色",
+                        color = Ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "已经用同一个 Fish Audio 账号或 API Key 创建过的音色，可以直接读取使用，不用重新准备录音。",
+                        color = Muted,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            showExistingVoiceDialog = true
+                            onLoadExistingVoices()
+                        },
+                        enabled = !voiceBusy && hasFishKey,
+                    ) {
+                        if (uiState.voiceListing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(if (uiState.voiceListing) "读取音色中…" else "读取我的音色")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = uiState.existingVoiceIdInput,
+                        onValueChange = onExistingVoiceIdChange,
+                        label = { Text("已有音色 ID") },
+                        placeholder = { Text("粘贴音色 ID 或 Fish Audio 音色链接") },
+                        singleLine = true,
+                        enabled = !voiceBusy,
+                        supportingText = {
+                            Text("也可以在 Fish Audio 官网复制音色 ID；如果列表里看不到，可直接填写。")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = {
+                            onUseExistingVoice(uiState.existingVoiceIdInput.trim(), "")
+                        },
+                        enabled = !voiceBusy && uiState.existingVoiceIdInput.isNotBlank() && hasFishKey,
+                    ) {
+                        if (uiState.usingExistingVoice) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(if (uiState.usingExistingVoice) "正在启用…" else "使用这个音色")
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "选择后会立即保存并启用；需要有效的 Fish Audio API Key。",
+                        color = Muted,
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        "或者克隆新音色",
+                        color = Ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
                     Spacer(Modifier.height(4.dp))
                     OutlinedTextField(
                         value = teacher.customVoiceTitle,
                         onValueChange = onCustomVoiceTitleChange,
-                        label = { Text("音色名称") },
+                        label = { Text("新音色名称") },
                         placeholder = { Text("例如：我的声音") },
                         singleLine = true,
                         enabled = !voiceBusy,
@@ -652,13 +732,12 @@ fun SettingsScreen(
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    val hasKey = uiState.hasFishKey || uiState.fishKeyInput.isNotBlank()
                     Button(
                         onClick = onCloneVoice,
                         enabled = !voiceBusy &&
                             uiState.voiceSample != null &&
                             voiceConsent &&
-                            hasKey,
+                            hasFishKey,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (uiState.voiceCloning) {
@@ -999,6 +1078,136 @@ fun SettingsScreen(
                 TextButton(onClick = { showVoiceDialog = false }) { Text("关闭") }
             },
         )
+    }
+    if (showExistingVoiceDialog) {
+        val listNotice = uiState.voiceNotice?.takeIf { !it.ok }
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.usingExistingVoice) showExistingVoiceDialog = false
+            },
+            title = { Text("选择已有音色") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    when {
+                        uiState.voiceListing -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("正在读取 Fish Audio 音色…", color = Muted, fontSize = 13.sp)
+                            }
+                        }
+                        uiState.existingVoices.isEmpty() -> {
+                            Text(
+                                listNotice?.let { notice ->
+                                    notice.message +
+                                        notice.detail
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?.let { "：$it" }
+                                            .orEmpty()
+                                } ?: "没有读取到已有音色。",
+                                color = if (listNotice != null) Color(0xFFB3261E) else Muted,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "可以确认 API Key 有音色模型读取权限，或关闭后在“已有音色 ID”里手动填写。",
+                                color = Muted,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                        else -> {
+                            listNotice?.let { notice ->
+                                Text(
+                                    notice.message +
+                                        notice.detail
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?.let { "：$it" }
+                                            .orEmpty(),
+                                    color = Color(0xFFB3261E),
+                                    fontSize = 12.sp,
+                                    lineHeight = 18.sp,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            uiState.existingVoices.forEachIndexed { index, voice ->
+                                if (index > 0) Spacer(Modifier.height(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFF3F6F5),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = !uiState.usingExistingVoice) {
+                                            onUseExistingVoice(voice.id, voice.title)
+                                            showExistingVoiceDialog = false
+                                        },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                voice.title.ifBlank { "未命名音色" },
+                                                color = Ink,
+                                                fontSize = 14.sp,
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                buildString {
+                                                    append("ID：")
+                                                    append(voice.id)
+                                                    val stateLabel = existingVoiceStateLabel(voice.state)
+                                                    if (stateLabel.isNotBlank()) append(" · $stateLabel")
+                                                },
+                                                color = Muted,
+                                                fontSize = 11.sp,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("使用", color = Accent, fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = onLoadExistingVoices,
+                    enabled = !uiState.voiceListing && !uiState.usingExistingVoice,
+                ) {
+                    Text("刷新")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showExistingVoiceDialog = false },
+                    enabled = !uiState.usingExistingVoice,
+                ) {
+                    Text("关闭")
+                }
+            },
+        )
+    }
+}
+
+private fun existingVoiceStateLabel(state: String): String {
+    val value = state.trim().lowercase()
+    return when {
+        value.isBlank() -> ""
+        value == "trained" || value == "ready" || value == "completed" -> "可用"
+        value.contains("fail") || value.contains("error") -> "不可用"
+        else -> "处理中"
     }
 }
 

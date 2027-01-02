@@ -47,6 +47,10 @@ data class SettingsUiState(
     val voiceSample: VoiceSample? = null,
     val voiceSampleImporting: Boolean = false,
     val voiceCloning: Boolean = false,
+    val existingVoices: List<ClonedVoice> = emptyList(),
+    val voiceListing: Boolean = false,
+    val existingVoiceIdInput: String = "",
+    val usingExistingVoice: Boolean = false,
     val voiceNotice: ConnectionTestResult? = null,
 )
 
@@ -313,6 +317,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         editTeacher { it.copy(customVoiceTitle = value.take(40)) }
     }
 
+    fun onExistingVoiceIdChange(value: String) {
+        _uiState.update { it.copy(existingVoiceIdInput = value.take(240), voiceNotice = null) }
+    }
+
     fun onCustomVoiceModelChange(model: String) {
         val normalized = if (model.trim() == FishAudioClient.MODEL_STANDARD) {
             FishAudioClient.MODEL_STANDARD
@@ -324,7 +332,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onVoiceSamplePicked(uri: Uri) {
         val state = _uiState.value
-        if (state.voiceSampleImporting || state.voiceCloning || state.teacherSaving) return
+        if (state.voiceSampleImporting || state.voiceCloning || state.teacherSaving ||
+            state.voiceListing || state.usingExistingVoice
+        ) {
+            return
+        }
         _uiState.update { it.copy(voiceSampleImporting = true, voiceNotice = null) }
         viewModelScope.launch {
             try {
@@ -356,10 +368,167 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         _uiState.update { it.copy(voiceSample = null, voiceNotice = null) }
     }
 
+    fun loadExistingVoices() {
+        val state = _uiState.value
+        if (!state.teacherLoaded) return
+        if (state.voiceListing || state.voiceCloning || state.usingExistingVoice ||
+            state.voiceSampleImporting || state.teacherSaving || state.avatarImporting
+        ) {
+            return
+        }
+        val typedKey = state.fishKeyInput.trim().takeIf { it.isNotEmpty() }
+        _uiState.update { it.copy(voiceListing = true, voiceNotice = null, teacherNotice = null) }
+        viewModelScope.launch {
+            val key = typedKey ?: readStoredFishKeyOrNull()
+            if (key.isNullOrBlank()) {
+                _uiState.update {
+                    it.copy(
+                        voiceListing = false,
+                        voiceNotice = ConnectionTestResult(false, "请先填写 Fish Audio API Key"),
+                    )
+                }
+                return@launch
+            }
+            try {
+                val voices = fishClient.listVoices(key)
+                _uiState.update {
+                    it.copy(
+                        existingVoices = voices,
+                        voiceListing = false,
+                        voiceNotice = if (voices.isEmpty()) {
+                            ConnectionTestResult(false, "没有读取到已有音色；可以填写音色 ID，或克隆新音色")
+                        } else {
+                            ConnectionTestResult(true, "已读取 ${voices.size} 个已有音色")
+                        },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        voiceListing = false,
+                        voiceNotice = ConnectionTestResult(
+                            false,
+                            e.message ?: "读取已有音色失败，请稍后重试",
+                            (e as? VoiceServiceException)?.detail,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun useExistingVoice(voiceId: String, knownTitle: String = "") {
+        val state = _uiState.value
+        if (!state.teacherLoaded) return
+        if (state.voiceListing || state.voiceCloning || state.usingExistingVoice ||
+            state.voiceSampleImporting || state.teacherSaving || state.avatarImporting
+        ) {
+            return
+        }
+        if (voiceId.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    voiceNotice = ConnectionTestResult(false, "请先填写已有音色 ID"),
+                )
+            }
+            return
+        }
+        val typedKey = state.fishKeyInput.trim().takeIf { it.isNotEmpty() }
+        _uiState.update { it.copy(usingExistingVoice = true, voiceNotice = null, teacherNotice = null) }
+        viewModelScope.launch {
+            val key = typedKey ?: readStoredFishKeyOrNull()
+            if (key.isNullOrBlank()) {
+                _uiState.update {
+                    it.copy(
+                        usingExistingVoice = false,
+                        voiceNotice = ConnectionTestResult(false, "请先填写 Fish Audio API Key"),
+                    )
+                }
+                return@launch
+            }
+            try {
+                val voice = fishClient.getVoice(key, voiceId)
+                val status = voice.state.lowercase()
+                if (status.contains("fail") || status.contains("error")) {
+                    throw VoiceServiceException("这个音色模型当前不可用，请选择其他已有音色或重新克隆")
+                }
+                val ready = status.isBlank() || status == "trained" ||
+                    status == "ready" || status == "completed"
+                val title = voice.title
+                    .ifBlank { knownTitle.trim() }
+                    .ifBlank { "已有音色" }
+                    .take(40)
+                val draft = state.teacher.copy(
+                    voiceMode = TeacherVoiceModes.CUSTOM,
+                    customVoiceId = voice.id,
+                    customVoiceTitle = title,
+                ).normalized()
+                // Publish the voice before writing it so a pending background
+                // save cannot put an older voice back into the active draft.
+                _uiState.update { it.copy(teacher = draft) }
+                var saveError: Exception? = null
+                try {
+                    persistTeacherProfile(draft, typedKey)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    saveError = e
+                }
+                _uiState.update { current ->
+                    val saved = saveError == null
+                    current.copy(
+                        teacher = draft,
+                        existingVoiceIdInput = "",
+                        usingExistingVoice = false,
+                        fishKeyInput = if (saved) "" else current.fishKeyInput,
+                        hasFishKey = current.hasFishKey || (saved && typedKey != null),
+                        teacherNotice = null,
+                        voiceNotice = if (saved) {
+                            ConnectionTestResult(
+                                true,
+                                if (ready) {
+                                    "已启用已有音色：$title"
+                                } else {
+                                    "已启用已有音色：$title（可能仍在处理中，稍后可试听）"
+                                },
+                                "音色 ID：${voice.id}",
+                            )
+                        } else {
+                            ConnectionTestResult(
+                                false,
+                                "音色已读取，但自动保存失败，请点“保存老师设置”重试",
+                                saveError?.message,
+                            )
+                        },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        usingExistingVoice = false,
+                        voiceNotice = ConnectionTestResult(
+                            false,
+                            e.message ?: "启用已有音色失败，请稍后重试",
+                            (e as? VoiceServiceException)?.detail,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     fun cloneCustomVoice() {
         val state = _uiState.value
         if (!state.teacherLoaded) return
-        if (state.voiceCloning || state.voiceSampleImporting || state.teacherSaving || state.avatarImporting) return
+        if (state.voiceCloning || state.voiceSampleImporting || state.teacherSaving ||
+            state.avatarImporting || state.voiceListing || state.usingExistingVoice
+        ) {
+            return
+        }
         val sample = state.voiceSample
         if (sample == null) {
             _uiState.update {
@@ -460,7 +629,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun saveTeacher() {
         val state = _uiState.value
         if (!state.teacherLoaded) return
-        if (state.teacherSaving || state.voiceCloning || state.voiceSampleImporting || state.avatarImporting) return
+        if (state.teacherSaving || state.voiceCloning || state.voiceSampleImporting ||
+            state.avatarImporting || state.voiceListing || state.usingExistingVoice
+        ) {
+            return
+        }
         val draft = state.teacher.normalized()
         val typedKey = state.fishKeyInput.trim().takeIf { it.isNotEmpty() }
         val typedExternalKey = state.externalKeyInput.trim().takeIf { it.isNotEmpty() }
@@ -531,7 +704,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearFishKey() {
-        if (_uiState.value.voiceCloning) return
+        val state = _uiState.value
+        if (state.voiceCloning || state.voiceListing || state.usingExistingVoice) return
         viewModelScope.launch {
             try {
                 voiceKeyStore.clear()
@@ -562,7 +736,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearExternalTtsKey() {
-        if (_uiState.value.voiceCloning || _uiState.value.teacherSaving) return
+        val state = _uiState.value
+        if (state.voiceCloning || state.teacherSaving || state.voiceListing || state.usingExistingVoice) return
         viewModelScope.launch {
             try {
                 externalKeyStore.clear()

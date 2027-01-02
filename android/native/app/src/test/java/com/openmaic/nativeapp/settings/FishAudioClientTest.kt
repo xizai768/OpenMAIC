@@ -271,4 +271,82 @@ class FishAudioClientTest {
             sample.delete()
         }
     }
+
+    @Test
+    fun listsOnlyTheAccountsVoices() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "total": 2,
+                      "items": [
+                        {"_id":"voice-a","title":"我的声音","state":"trained"},
+                        {"id":"voice-b","title":"另一个音色","state":"created"}
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val voices = apiClient().listVoices("fish-key")
+
+        assertEquals(2, voices.size)
+        assertEquals("voice-a", voices[0].id)
+        assertEquals("我的声音", voices[0].title)
+        assertEquals("trained", voices[0].state)
+        assertEquals("voice-b", voices[1].id)
+        assertEquals("另一个音色", voices[1].title)
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        val path = request.path.orEmpty()
+        assertTrue(path.startsWith("/model?"))
+        assertTrue(path.contains("self=true"))
+        assertTrue(path.contains("page_size=100"))
+        assertTrue(path.contains("page_number=1"))
+        assertEquals("Bearer fish-key", request.getHeader("Authorization"))
+    }
+
+    @Test
+    fun readsAnExistingVoiceByIdOrLink() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"_id":"voice-42","title":"已有音色","state":"trained"}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"_id":"voice-42","title":"已有音色","state":"trained"}"""),
+        )
+
+        val voice = apiClient().getVoice("fish-key", "voice-42")
+        val linked = apiClient().getVoice(
+            "fish-key",
+            "https://fish.audio/m/voice-42/",
+        )
+
+        assertEquals("voice-42", voice.id)
+        assertEquals("已有音色", voice.title)
+        assertEquals("trained", voice.state)
+        assertEquals("voice-42", linked.id)
+        val directRequest = server.takeRequest()
+        assertEquals("GET", directRequest.method)
+        assertEquals("/model/voice-42", directRequest.path)
+        assertEquals("Bearer fish-key", directRequest.getHeader("Authorization"))
+        val linkRequest = server.takeRequest()
+        assertEquals("/model/voice-42", linkRequest.path)
+    }
+
+    @Test
+    fun rejectsMalformedExistingVoiceIdBeforeNetwork() = runBlocking {
+        val error = runCatching {
+            apiClient().getVoice("fish-key", "voice id with spaces")
+        }.exceptionOrNull()
+
+        assertTrue(error is VoiceServiceException)
+        assertEquals("音色 ID 格式不正确，请填写 Fish Audio 音色 ID", error?.message)
+        assertEquals(0, server.requestCount)
+    }
 }

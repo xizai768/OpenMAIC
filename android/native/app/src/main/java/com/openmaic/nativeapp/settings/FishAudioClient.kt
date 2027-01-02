@@ -108,6 +108,55 @@ class FishAudioClient(
         )
     }
 
+    suspend fun listVoices(
+        apiKey: String,
+        pageSize: Int = 100,
+        pageNumber: Int = 1,
+    ): List<ClonedVoice> {
+        val key = requireKey(apiKey)
+        val size = pageSize.coerceIn(1, 100)
+        val page = pageNumber.coerceAtLeast(1)
+        val request = Request.Builder()
+            .url("$base/model?self=true&page_size=$size&page_number=$page")
+            .header("Authorization", "Bearer $key")
+            .header("Accept", "application/json")
+            .header("User-Agent", USER_AGENT)
+            .get()
+            .build()
+        return executeJson(request) { body ->
+            json.decodeFromString<FishModelListDto>(body).items.mapNotNull { dto ->
+                val id = dto.underscoreId ?: dto.id
+                if (id.isNullOrBlank()) {
+                    null
+                } else {
+                    ClonedVoice(
+                        id = id,
+                        title = dto.title?.trim().orEmpty(),
+                        state = dto.state?.trim().orEmpty(),
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun getVoice(apiKey: String, voiceId: String): ClonedVoice {
+        val key = requireKey(apiKey)
+        val id = normalizeVoiceId(voiceId)
+        val request = Request.Builder()
+            .url("$base/model/$id")
+            .header("Authorization", "Bearer $key")
+            .header("Accept", "application/json")
+            .header("User-Agent", USER_AGENT)
+            .get()
+            .build()
+        val model = executeJson(request) { parseModel(it) }
+        return ClonedVoice(
+            id = model.id?.takeIf { it.isNotBlank() } ?: id,
+            title = model.title?.trim().orEmpty(),
+            state = model.state?.trim().orEmpty(),
+        )
+    }
+
     suspend fun synthesize(
         apiKey: String,
         text: String,
@@ -211,9 +260,23 @@ class FishAudioClient(
         json.decodeFromString<FishModelDto>(body).let { dto ->
             FishModel(
                 id = dto.underscoreId ?: dto.id,
+                title = dto.title,
                 state = dto.state,
             )
         }
+
+    private fun normalizeVoiceId(raw: String): String {
+        val trimmed = raw.trim()
+        val fromLink = Regex(
+            """https?://(?:www\.)?fish\.audio/(?:[a-z]{2}(?:-[A-Za-z]{2})?/)?(?:m|model|voice)/([A-Za-z0-9_-]+)""",
+        ).find(trimmed)?.groupValues?.get(1)
+        val id = fromLink ?: trimmed
+        if (id.isEmpty()) throw VoiceServiceException("请先填写已有音色 ID")
+        if (!id.matches(Regex("[A-Za-z0-9_-]{1,160}"))) {
+            throw VoiceServiceException("音色 ID 格式不正确，请填写 Fish Audio 音色 ID")
+        }
+        return id
+    }
 
     private fun requireKey(apiKey: String): String {
         val key = apiKey.trim()
@@ -261,6 +324,7 @@ class FishAudioClient(
 
     private data class FishModel(
         val id: String?,
+        val title: String?,
         val state: String?,
     ) {
         fun isReady(): Boolean {
@@ -278,7 +342,13 @@ class FishAudioClient(
     private data class FishModelDto(
         @SerialName("_id") val underscoreId: String? = null,
         val id: String? = null,
+        val title: String? = null,
         val state: String? = null,
+    )
+
+    @Serializable
+    private data class FishModelListDto(
+        val items: List<FishModelDto> = emptyList(),
     )
 
     @Serializable
