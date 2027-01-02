@@ -130,8 +130,8 @@ class FishAudioClientTest {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
-                .setHeader("Content-Type", "application/json")
-                .setBody("""{"message":"voice not ready"}"""),
+                .setHeader("Content-Type", "audio/mpeg")
+                .setBody("""  {"message":"voice not ready"}"""),
         )
         val callbacks = AtomicInteger(0)
 

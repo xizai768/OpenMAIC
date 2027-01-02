@@ -261,8 +261,11 @@ class FishAudioClient(
                 val count = input.read(buffer)
                 if (count < 0) break
                 if (count == 0) continue
-                if (received == 0 && buffer[0] == '{'.code.toByte()) {
-                    throw failureFromBody(String(buffer, 0, count, Charsets.UTF_8))
+                if (received == 0) {
+                    val preview = String(buffer, 0, minOf(count, 4096), Charsets.UTF_8)
+                    if (preview.trimStart().startsWith("{")) {
+                        throw failureFromBody(preview)
+                    }
                 }
                 received += count
                 onAudio(buffer.copyOf(count))

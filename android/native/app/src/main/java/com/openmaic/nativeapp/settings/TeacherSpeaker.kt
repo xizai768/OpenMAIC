@@ -2,6 +2,8 @@ package com.openmaic.nativeapp.settings
 
 import android.content.Context
 import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import androidx.compose.runtime.getValue
@@ -45,8 +47,9 @@ class TeacherSpeaker(context: Context) {
     private var tts: TextToSpeech? = null
     private var pending: SpeechRequest? = null
     private var remoteJob: Job? = null
-    private var player: MediaPlayer? = null
-    private var streamSource: BufferedMediaDataSource? = null
+    @Volatile private var player: MediaPlayer? = null
+    @Volatile private var streamSource: BufferedMediaDataSource? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var generation = 0L
 
     var ready by mutableStateOf(false)
@@ -223,6 +226,24 @@ class TeacherSpeaker(context: Context) {
         }
         try {
             playStreamingAudio(buffer, speed, pitch)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (playbackError: Exception) {
+            if (playbackError is VoiceServiceException) throw playbackError
+            val streamFailure = buffer.failureOrNull()
+            if (streamFailure is VoiceServiceException) throw streamFailure
+            // MediaPlayer rejected the streaming source (some vendor players
+            // need a seekable file). Fall back to the buffered path so speech
+            // still works, at the cost of waiting for the whole clip again.
+            fetchJob.cancel()
+            buffer.cancel()
+            val audio = fishClient.synthesize(key, text, voiceId, model)
+            val file = writeTempAudio(audio, ExternalTtsFormats.MP3)
+            try {
+                playAudio(file, speed, pitch)
+            } finally {
+                file.delete()
+            }
         } finally {
             fetchJob.cancel()
         }
@@ -394,8 +415,10 @@ class TeacherSpeaker(context: Context) {
                         prepared.playbackParams = prepared.playbackParams
                             .setSpeed(speed)
                             .setPitch(pitch)
+                        prepared.start()
+                    }.onFailure { failure ->
+                        fail(failure as? Exception ?: Exception(failure))
                     }
-                    prepared.start()
                 }
                 player.setOnCompletionListener { finish() }
                 player.setOnErrorListener { _, _, _ ->
@@ -410,7 +433,9 @@ class TeacherSpeaker(context: Context) {
                     )
                     true
                 }
-                continuation.invokeOnCancellation { cleanUp() }
+                continuation.invokeOnCancellation {
+                    mainHandler.post { cleanUp() }
+                }
                 player.prepareAsync()
             } catch (e: Exception) {
                 fail(e)

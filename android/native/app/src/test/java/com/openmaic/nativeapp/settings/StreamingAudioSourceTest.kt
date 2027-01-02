@@ -69,4 +69,38 @@ class StreamingAudioSourceTest {
             executor.shutdownNow()
         }
     }
+
+    @Test
+    fun readPastAvailableBytesEndsAtEof() {
+        val buffer = GrowingAudioBuffer()
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            buffer.append("abc".toByteArray())
+            val future = executor.submit<Int> { buffer.readAt(10, ByteArray(4), 0, 4) }
+            Thread.sleep(50)
+            buffer.finish()
+            assertEquals(-1, future.get(2, TimeUnit.SECONDS))
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun timeoutSurfacesAsIOException() {
+        val buffer = GrowingAudioBuffer(readTimeoutMs = 30)
+        val error = runCatching {
+            buffer.readAt(0, ByteArray(4), 0, 4)
+        }.exceptionOrNull()
+        assertTrue(error is IOException)
+    }
+
+    @Test
+    fun growsBeyondTheInitialBuffer() {
+        val buffer = GrowingAudioBuffer()
+        val payload = ByteArray(70_000) { (it % 251).toByte() }
+        buffer.append(payload)
+        val target = ByteArray(payload.size)
+        assertEquals(payload.size, buffer.readAt(0, target, 0, target.size))
+        assertTrue(target.contentEquals(payload))
+    }
 }
