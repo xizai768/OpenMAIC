@@ -47,7 +47,7 @@ class ModelConnectionTester(
                         response.isSuccessful ->
                             return@withContext ConnectionTestResult(true, "连接成功（/models 可用）")
                         response.code == 404 || response.code == 405 -> Unit
-                        else -> return@withContext failureFrom(response.code, response.errorBody()?.string())
+                        else -> return@withContext failureFrom(response.code, response.body?.string())
                     }
                 }
 
@@ -71,7 +71,7 @@ class ModelConnectionTester(
                     if (response.isSuccessful) {
                         ConnectionTestResult(true, "连接成功（对话接口可用）")
                     } else {
-                        failureFrom(response.code, response.errorBody()?.string())
+                        failureFrom(response.code, response.body?.string())
                     }
                 }
             } catch (e: IOException) {
