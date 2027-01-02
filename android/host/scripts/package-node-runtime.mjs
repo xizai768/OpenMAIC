@@ -52,7 +52,7 @@ async function findInstalledPackage(packageName, fromDirectory) {
 
 const copiedPackages = new Set();
 
-async function copyPackageTree(packageName, source, destination) {
+async function copyPackageTree(packageName, source, destination, ancestry = new Set()) {
   const realSource = await import('node:fs/promises').then(({ realpath }) => realpath(source));
   const copyKey = `${realSource}=>${destination}`;
   if (copiedPackages.has(copyKey)) return;
@@ -61,6 +61,9 @@ async function copyPackageTree(packageName, source, destination) {
   const manifest = JSON.parse(await readFile(path.join(realSource, 'package.json'), 'utf8'));
   await mkdir(path.dirname(destination), { recursive: true });
   await cp(source, destination, { recursive: true, dereference: true, force: true });
+  if (ancestry.has(realSource)) return;
+  const nextAncestry = new Set(ancestry);
+  nextAncestry.add(realSource);
 
   // pnpm stores a package's dependency links beside its real package folder.
   // Copy the complete declared dependency closure into that package's own
@@ -80,7 +83,7 @@ async function copyPackageTree(packageName, source, destination) {
       throw error;
     }
     const dependencyDestination = path.join(destination, 'node_modules', ...dependencyName.split('/'));
-    await copyPackageTree(dependencyName, dependencySource, dependencyDestination);
+    await copyPackageTree(dependencyName, dependencySource, dependencyDestination, nextAncestry);
   }
 }
 
