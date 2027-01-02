@@ -247,6 +247,7 @@ private fun OpenMaicApp() {
                     onSave = settingsViewModel::save,
                     onTest = settingsViewModel::testConnection,
                     onClearApiKey = settingsViewModel::clearApiKey,
+                    onDeleteModelConfig = settingsViewModel::deleteModelConfig,
                     onTeacherNameChange = settingsViewModel::onTeacherNameChange,
                     onTeacherStyleChange = settingsViewModel::onTeacherStyleChange,
                     onTeacherCustomPromptChange = settingsViewModel::onTeacherCustomPromptChange,
@@ -265,12 +266,14 @@ private fun OpenMaicApp() {
                     onExternalTtsFormatChange = settingsViewModel::onExternalTtsFormatChange,
                     onExternalKeyChange = settingsViewModel::onExternalKeyChange,
                     onClearExternalTtsKey = settingsViewModel::clearExternalTtsKey,
+                    onDeleteExternalTts = settingsViewModel::deleteExternalTtsConfig,
                     onCustomVoiceTitleChange = settingsViewModel::onCustomVoiceTitleChange,
                     onCustomVoiceModelChange = settingsViewModel::onCustomVoiceModelChange,
                     onVoiceSamplePicked = settingsViewModel::onVoiceSamplePicked,
                     onVoiceSampleCleared = settingsViewModel::onVoiceSampleCleared,
                     onCloneVoice = settingsViewModel::cloneCustomVoice,
                     onClearFishKey = settingsViewModel::clearFishKey,
+                    onDeleteCustomVoice = settingsViewModel::deleteCustomVoice,
                     onSaveTeacher = settingsViewModel::saveTeacher,
                 )
             }

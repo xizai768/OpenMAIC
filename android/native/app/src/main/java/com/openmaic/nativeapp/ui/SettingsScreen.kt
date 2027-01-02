@@ -78,6 +78,7 @@ fun SettingsScreen(
     onSave: () -> Unit,
     onTest: () -> Unit,
     onClearApiKey: () -> Unit,
+    onDeleteModelConfig: () -> Unit,
     onTeacherNameChange: (String) -> Unit,
     onTeacherStyleChange: (String) -> Unit,
     onTeacherCustomPromptChange: (String) -> Unit,
@@ -96,12 +97,14 @@ fun SettingsScreen(
     onExternalTtsFormatChange: (String) -> Unit,
     onExternalKeyChange: (String) -> Unit,
     onClearExternalTtsKey: () -> Unit,
+    onDeleteExternalTts: () -> Unit,
     onCustomVoiceTitleChange: (String) -> Unit,
     onCustomVoiceModelChange: (String) -> Unit,
     onVoiceSamplePicked: (Uri) -> Unit,
     onVoiceSampleCleared: () -> Unit,
     onCloneVoice: () -> Unit,
     onClearFishKey: () -> Unit,
+    onDeleteCustomVoice: () -> Unit,
     onSaveTeacher: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -119,12 +122,22 @@ fun SettingsScreen(
         if (uri != null) onVoiceSamplePicked(uri)
     }
     var showVoiceDialog by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<String?>(null) }
     var voiceConsent by remember { mutableStateOf(false) }
     var lastVoiceNotice by remember { mutableStateOf(uiState.voiceNotice) }
     var lastTeacherNotice by remember { mutableStateOf(uiState.teacherNotice) }
     val teacher = uiState.teacher
     val voiceBusy = !uiState.teacherLoaded || uiState.teacherSaving || uiState.avatarImporting ||
-        uiState.voiceCloning || uiState.voiceSampleImporting
+        uiState.voiceCloning || uiState.voiceDeleting || uiState.voiceSampleImporting
+    val modelConfigPresent = uiState.baseUrl.isNotBlank() || uiState.model.isNotBlank() ||
+        uiState.hasApiKey || uiState.apiKeyInput.isNotBlank()
+    val externalConfigPresent = teacher.externalTtsBaseUrl.isNotBlank() ||
+        teacher.externalTtsModel.isNotBlank() ||
+        teacher.externalTtsVoice.isNotBlank() ||
+        teacher.externalTtsFormat != ExternalTtsFormats.MP3 ||
+        teacher.usesExternalVoice ||
+        uiState.hasExternalKey || uiState.externalKeyInput.isNotBlank()
+    val customDeleteNeedsKey = uiState.hasFishKey || uiState.fishKeyInput.isNotBlank()
     val externalEndpointReady = ExternalTtsEndpoint.resolve(teacher.externalTtsBaseUrl) != null
     val speechConfigReady = when {
         teacher.usesCustomVoice -> teacher.customVoiceId.isNotBlank()
@@ -227,14 +240,14 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = onSave,
-                        enabled = !uiState.saving,
+                        enabled = !uiState.saving && !uiState.modelDeleting,
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(if (uiState.saving) "保存中…" else "保存")
                     }
                     OutlinedButton(
                         onClick = onTest,
-                        enabled = !uiState.testing,
+                        enabled = !uiState.testing && !uiState.modelDeleting,
                         modifier = Modifier.weight(1f),
                     ) {
                         if (uiState.testing) {
@@ -251,9 +264,23 @@ fun SettingsScreen(
                     Spacer(Modifier.height(4.dp))
                     TextButton(
                         onClick = onClearApiKey,
+                        enabled = !uiState.modelDeleting,
                         contentPadding = PaddingValues(0.dp),
                     ) {
                         Text("清除已保存的 API Key", color = Muted)
+                    }
+                }
+                if (modelConfigPresent) {
+                    Spacer(Modifier.height(2.dp))
+                    TextButton(
+                        onClick = { pendingDelete = DELETE_MODEL_CONFIG },
+                        enabled = !uiState.saving && !uiState.testing && !uiState.modelDeleting,
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        Text(
+                            if (uiState.modelDeleting) "删除中…" else "删除模型配置",
+                            color = Color(0xFFB3261E),
+                        )
                     }
                 }
             }
@@ -505,6 +532,19 @@ fun SettingsScreen(
                         color = if (teacher.customVoiceId.isNotBlank()) Ink else Muted,
                         fontSize = 14.sp,
                     )
+                    if (teacher.customVoiceId.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        TextButton(
+                            onClick = { pendingDelete = DELETE_CUSTOM_VOICE },
+                            enabled = !voiceBusy,
+                            contentPadding = PaddingValues(0.dp),
+                        ) {
+                            Text(
+                                if (uiState.voiceDeleting) "删除中…" else "删除自定义音色",
+                                color = Color(0xFFB3261E),
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = uiState.fishKeyInput,
@@ -678,7 +718,7 @@ fun SettingsScreen(
                         )
                     }
                     Text(
-                        "克隆成功会自动保存并启用该音色，参考录音会从本机缓存删除，音色模型保存在你的 Fish Audio 账户；重新克隆不会自动删除旧音色。克隆是否收费、额度如何计算，以 Fish Audio 官网为准。",
+                        "克隆成功会自动保存并启用该音色，参考录音会从本机缓存删除，音色模型保存在你的 Fish Audio 账户；重新克隆不会自动删除其他旧音色，可在设置中删除当前音色（有 API Key 时会同时删除 Fish Audio 账户中的模型）。克隆是否收费、额度如何计算，以 Fish Audio 官网为准。",
                         color = Muted,
                         fontSize = 11.sp,
                         lineHeight = 17.sp,
@@ -790,6 +830,19 @@ fun SettingsScreen(
                             contentPadding = PaddingValues(0.dp),
                         ) {
                             Text("清除已保存的 Key", color = Muted)
+                        }
+                    }
+                    if (externalConfigPresent) {
+                        Spacer(Modifier.height(2.dp))
+                        TextButton(
+                            onClick = { pendingDelete = DELETE_EXTERNAL_TTS },
+                            enabled = !voiceBusy,
+                            contentPadding = PaddingValues(0.dp),
+                        ) {
+                            Text(
+                                if (uiState.voiceDeleting) "删除中…" else "删除通用 TTS 配置",
+                                color = Color(0xFFB3261E),
+                            )
                         }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -945,6 +998,62 @@ fun SettingsScreen(
         Spacer(Modifier.height(16.dp))
     }
 
+    pendingDelete?.let { kind ->
+        val (title, message) = when (kind) {
+            DELETE_MODEL_CONFIG -> Pair(
+                "删除模型配置？",
+                "会清除已保存的 Base URL、模型名称和 API Key；删除后需要重新填写才能生成课程。",
+            )
+            DELETE_CUSTOM_VOICE -> Pair(
+                "删除自定义音色？",
+                if (customDeleteNeedsKey) {
+                    "会从你的 Fish Audio 账户删除当前音色模型（不可恢复），清除本机保存的音色 ID 和名称，并切换回手机语音。Fish Audio API Key 会保留。"
+                } else {
+                    "会清除本机保存的音色 ID 和名称，并切换回手机语音。当前没有可用的 Fish Audio API Key，Fish Audio 账户中的音色模型不会被删除。"
+                },
+            )
+            else -> Pair(
+                "删除通用 TTS 配置？",
+                "会清除已保存的 Base URL、模型、音色、音频格式和通用 TTS API Key，并切换回手机语音。",
+            )
+        }
+        val deleting = uiState.modelDeleting || uiState.voiceDeleting
+        AlertDialog(
+            onDismissRequest = { if (!deleting) pendingDelete = null },
+            title = { Text(title) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = {
+                        pendingDelete = null
+                        when (kind) {
+                            DELETE_MODEL_CONFIG -> onDeleteModelConfig()
+                            DELETE_CUSTOM_VOICE -> {
+                                speaker.stop()
+                                onDeleteCustomVoice()
+                            }
+                            else -> {
+                                speaker.stop()
+                                onDeleteExternalTts()
+                            }
+                        }
+                    },
+                ) {
+                    Text("删除", color = Color(0xFFB3261E))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = { pendingDelete = null },
+                ) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
     if (showVoiceDialog) {
         AlertDialog(
             onDismissRequest = { showVoiceDialog = false },
@@ -1075,6 +1184,9 @@ private fun VoiceOptionRow(
 }
 
 private const val FISH_AUDIO_KEY_URL = "https://fish.audio/app/developers/get-started/"
+private const val DELETE_MODEL_CONFIG = "model"
+private const val DELETE_CUSTOM_VOICE = "custom_voice"
+private const val DELETE_EXTERNAL_TTS = "external_tts"
 
 private fun formatSampleSize(bytes: Long): String =
     if (bytes >= 1024L * 1024L) {

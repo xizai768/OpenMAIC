@@ -153,6 +153,28 @@ class FishAudioClient(
         }
     }
 
+    /**
+     * Deletes a voice model from the user's Fish Audio account. A 404 means the
+     * model is already gone, so callers can safely finish removing local state.
+     */
+    suspend fun deleteVoice(apiKey: String, voiceId: String) {
+        val key = requireKey(apiKey)
+        val id = voiceId.trim()
+        if (id.isEmpty()) throw VoiceServiceException("还没有可用的自定义音色")
+        val request = Request.Builder()
+            .url("$base/model/$id")
+            .header("Authorization", "Bearer $key")
+            .header("Accept", "application/json")
+            .header("User-Agent", USER_AGENT)
+            .delete()
+            .build()
+        awaitCall<Unit>(request) { response ->
+            val body = response.body?.string().orEmpty()
+            if (response.code == 404) return@awaitCall
+            if (!response.isSuccessful) throw failure(response.code, body)
+        }
+    }
+
     private suspend fun <T> executeJson(request: Request, parse: (String) -> T): T =
         awaitCall(request) { response ->
             val body = response.body?.string().orEmpty()
