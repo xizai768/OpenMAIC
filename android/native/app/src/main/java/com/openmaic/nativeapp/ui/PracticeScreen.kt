@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openmaic.nativeapp.course.ExerciseItem
 import com.openmaic.nativeapp.course.PracticeState
 import com.openmaic.nativeapp.data.CourseWithChapters
 import com.openmaic.nativeapp.data.ExerciseEntity
@@ -177,7 +178,7 @@ fun PracticeScreen(
                 current != null -> {
                     Text(
                         "第 ${currentIndex + 1} / ${exercises.size} 题 · " +
-                            if (current.type == ExerciseEntity.TYPE_CHOICE) "选择题" else "简答题",
+                            if (current.type == ExerciseItem.TYPE_CHOICE) "选择题" else "简答题",
                         color = Accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -246,7 +247,7 @@ private fun QuestionInput(
 ) {
     var selected by remember(exercise.id) { mutableStateOf<Int?>(null) }
     var text by remember(exercise.id) { mutableStateOf("") }
-    if (exercise.type == ExerciseEntity.TYPE_CHOICE) {
+    if (exercise.type == ExerciseItem.TYPE_CHOICE) {
         exercise.options.forEachIndexed { index, option ->
             val isSelected = selected == index
             Surface(
@@ -322,7 +323,7 @@ private fun FeedbackCard(exercise: ExerciseEntity) {
                 Spacer(Modifier.height(2.dp))
                 Text(exercise.explanation, color = Ink, lineHeight = 21.sp)
             }
-            if (exercise.type == ExerciseEntity.TYPE_SHORT && exercise.referenceAnswer.isNotBlank()) {
+            if (exercise.type == ExerciseItem.TYPE_SHORT && exercise.referenceAnswer.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text("参考答案", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(2.dp))
