@@ -21,3 +21,17 @@ if (/android:usesCleartextTraffic="[^"]*"/.test(xml)) {
 }
 await writeFile(manifest, xml);
 console.log('Enabled loopback HTTP navigation for the embedded local OpenMAIC server');
+
+const appGradle = path.join(root, 'android', 'host', 'android', 'app', 'build.gradle');
+let gradle = await readFile(appGradle, 'utf8');
+const versionCode = Number(process.env.OPENMAIC_VERSION_CODE ?? '1');
+if (!Number.isSafeInteger(versionCode) || versionCode < 1) {
+  throw new Error(`Invalid OPENMAIC_VERSION_CODE: ${process.env.OPENMAIC_VERSION_CODE}`);
+}
+if (!/versionCode\\s+\\d+/.test(gradle)) {
+  throw new Error('Could not find versionCode in generated Android app/build.gradle');
+}
+gradle = gradle.replace(/versionCode\\s+\\d+/, `versionCode ${versionCode}`);
+gradle = gradle.replace(/versionName\\s+["'][^"']+["']/, `versionName "1.0.${versionCode}"`);
+await writeFile(appGradle, gradle);
+console.log(`Set Android versionCode=${versionCode}, versionName=1.0.${versionCode}`);
