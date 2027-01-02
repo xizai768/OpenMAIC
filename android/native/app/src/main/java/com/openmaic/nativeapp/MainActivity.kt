@@ -36,6 +36,7 @@ import com.openmaic.nativeapp.course.CourseViewModel
 import com.openmaic.nativeapp.settings.SettingsViewModel
 import com.openmaic.nativeapp.ui.Accent
 import com.openmaic.nativeapp.ui.Canvas
+import com.openmaic.nativeapp.ui.ClassroomScreen
 import com.openmaic.nativeapp.ui.CourseDetailScreen
 import com.openmaic.nativeapp.ui.CreateCourseScreen
 import com.openmaic.nativeapp.ui.HomeScreen
@@ -71,10 +72,15 @@ private fun OpenMaicApp() {
     val courseState by courseViewModel.uiState.collectAsStateWithLifecycle()
     val tabs = listOf("学习空间", "课程库", "设置")
     val showingCourse = courseState.selectedCourse != null
+    val showingClassroom = showingCourse && courseState.classroom != null
     val showingCreate = selected == 0 && courseState.creating && !showingCourse
 
-    BackHandler(enabled = showingCourse || showingCreate) {
-        if (showingCourse) courseViewModel.closeCourse() else courseViewModel.closeCreate()
+    BackHandler(enabled = showingClassroom || showingCourse || showingCreate) {
+        when {
+            showingClassroom -> courseViewModel.closeClassroom()
+            showingCourse -> courseViewModel.closeCourse()
+            else -> courseViewModel.closeCreate()
+        }
     }
 
     Scaffold(
@@ -121,9 +127,20 @@ private fun OpenMaicApp() {
             )
             Spacer(Modifier.height(8.dp))
             when {
+                showingClassroom -> ClassroomScreen(
+                    course = courseState.selectedCourse!!,
+                    classroom = courseState.classroom!!,
+                    onBack = courseViewModel::closeClassroom,
+                    onSend = courseViewModel::sendAnswer,
+                    onRetry = courseViewModel::retryClassroom,
+                    onPreviousChapter = { courseViewModel.goToChapter(-1) },
+                    onNextChapter = { courseViewModel.goToChapter(1) },
+                )
+
                 showingCourse -> CourseDetailScreen(
                     course = courseState.selectedCourse!!,
                     onBack = courseViewModel::closeCourse,
+                    onStartClassroom = courseViewModel::openClassroom,
                 )
 
                 showingCreate -> CreateCourseScreen(

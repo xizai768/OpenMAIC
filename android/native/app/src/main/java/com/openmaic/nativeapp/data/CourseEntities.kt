@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import androidx.room.ColumnInfo
 
 @Entity(tableName = "courses")
 data class CourseEntity(
@@ -16,6 +17,7 @@ data class CourseEntity(
     val level: String,
     val createdAt: Long,
     val updatedAt: Long,
+    @ColumnInfo(defaultValue = "0") val currentChapterIndex: Int = 0,
 )
 
 @Entity(
@@ -47,4 +49,25 @@ data class CourseWithChapters(
 data class CourseSummary(
     @Embedded val course: CourseEntity,
     val chapterCount: Int,
+)
+
+@Entity(
+    tableName = "classroom_messages",
+    foreignKeys = [
+        ForeignKey(
+            entity = CourseEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["courseId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("courseId")],
+)
+data class ClassroomMessageEntity(
+    @PrimaryKey val id: String,
+    val courseId: String,
+    val chapterIndex: Int,
+    val role: String,
+    val content: String,
+    val createdAt: Long,
 )

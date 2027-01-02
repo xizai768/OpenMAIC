@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -30,6 +31,7 @@ import com.openmaic.nativeapp.data.CourseWithChapters
 fun CourseDetailScreen(
     course: CourseWithChapters,
     onBack: () -> Unit,
+    onStartClassroom: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -57,6 +59,15 @@ fun CourseDetailScreen(
             color = Muted,
             fontSize = 13.sp,
         )
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = onStartClassroom,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                if (course.course.currentChapterIndex > 0) "继续上课" else "开始上课",
+            )
+        }
         if (course.course.topic.isNotBlank()) {
             Spacer(Modifier.height(14.dp))
             InfoCard("学习主题", course.course.topic)
@@ -103,7 +114,7 @@ fun CourseDetailScreen(
             Spacer(Modifier.height(10.dp))
         }
         Spacer(Modifier.height(8.dp))
-        Text("课堂讲解和练习会在下一步接入。", color = Muted, fontSize = 13.sp)
+        Text("进入课堂后，AI 老师会按章节讲解、提问，并针对你的回答给出反馈。", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
     }
 }

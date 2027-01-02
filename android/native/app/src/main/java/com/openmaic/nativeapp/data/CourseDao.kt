@@ -24,4 +24,25 @@ interface CourseDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChapters(chapters: List<ChapterEntity>)
+
+    @Query(
+        "SELECT * FROM classroom_messages WHERE courseId = :courseId AND chapterIndex = :chapterIndex " +
+            "ORDER BY createdAt ASC, id ASC",
+    )
+    fun observeMessages(courseId: String, chapterIndex: Int): Flow<List<ClassroomMessageEntity>>
+
+    @Query(
+        "SELECT * FROM classroom_messages WHERE courseId = :courseId AND chapterIndex = :chapterIndex " +
+            "ORDER BY createdAt ASC, id ASC",
+    )
+    suspend fun getMessagesOnce(courseId: String, chapterIndex: Int): List<ClassroomMessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMessage(message: ClassroomMessageEntity)
+
+    @Query("UPDATE courses SET currentChapterIndex = :chapterIndex, updatedAt = :updatedAt WHERE id = :courseId")
+    suspend fun updateCurrentChapter(courseId: String, chapterIndex: Int, updatedAt: Long)
+
+    @Query("UPDATE courses SET updatedAt = :updatedAt WHERE id = :courseId")
+    suspend fun touchCourse(courseId: String, updatedAt: Long)
 }
