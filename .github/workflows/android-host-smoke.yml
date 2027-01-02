@@ -52,7 +52,7 @@ jobs:
         run: node scripts/build-runtime.mjs android/host/runtime/main.ts
       - name: Smoke-test embedded PGlite and OpenMAIC Runtime
         run: node android/host/scripts/test-runtime-bootstrap.mjs
-      - name: Package Next.js, Runtime and PGlite into the Node project
+      - name: Package Next.js, Runtime and complete external dependency closure
         run: node android/host/scripts/package-node-runtime.mjs
       - name: Build Capacitor WebView shell
         working-directory: android/host
