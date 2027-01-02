@@ -1,6 +1,5 @@
 package com.openmaic.nativeapp.course
 
-import kotlin.math.max
 import kotlin.math.min
 
 data class MaterialContent(
@@ -67,19 +66,31 @@ object MaterialPrompt {
             chunks.add(start to normalized.substring(start, end))
             start = end
         }
-        val maxChunks = max(1, (maxChars + CHUNK_SIZE + 2) / (CHUNK_SIZE + 3))
         val ranked = chunks.map { chunk ->
             chunk to score(chunk.second, terms)
         }.sortedWith(
             compareByDescending<Pair<Pair<Int, String>, Int>> { it.second }
                 .thenBy { it.first.first },
         )
-        val chosen = if ((ranked.firstOrNull()?.second ?: 0) > 0) {
-            ranked.take(maxChunks).map { it.first }
-        } else {
-            chunks.take(maxChunks)
-        }.sortedBy { it.first }
-        return chosen.joinToString("\n…\n") { it.second }.take(maxChars)
+        if ((ranked.firstOrNull()?.second ?: 0) <= 0) return normalized.take(maxChars)
+        val chosen = ArrayList<Pair<Int, String>>()
+        var remaining = maxChars
+        for ((chunk, relevance) in ranked) {
+            if (relevance <= 0) break
+            val separator = if (chosen.isEmpty()) 0 else 3
+            val cost = chunk.second.length + separator
+            if (cost <= remaining) {
+                chosen.add(chunk)
+                remaining -= cost
+            } else {
+                if (chosen.isEmpty() && remaining > 0) {
+                    chosen.add(chunk.first to chunk.second.take(remaining))
+                }
+                break
+            }
+        }
+        if (chosen.isEmpty()) return normalized.take(maxChars)
+        return chosen.sortedBy { it.first }.joinToString("\n…\n") { it.second }.take(maxChars)
     }
 
     private fun score(chunk: String, terms: List<String>): Int =
