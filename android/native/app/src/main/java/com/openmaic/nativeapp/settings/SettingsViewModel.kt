@@ -14,9 +14,12 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -57,12 +60,31 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val fishClient = FishAudioClient()
     private val tester = ModelConnectionTester()
     private var persistedTeacher = TeacherProfile()
+    private val persistedTeacherState = MutableStateFlow(TeacherProfile())
     private val teacherWriteMutex = Mutex()
     private val teacherAutoSaveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var teacherAutoSaveJob: Job? = null
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+
+    /**
+     * The profile that speech and the classroom should use right now. It is the
+     * editable draft, except that an incomplete remote-voice draft keeps the
+     * last working selection until it becomes valid again.
+     */
+    val activeTeacher: StateFlow<TeacherProfile> =
+        combine(_uiState, persistedTeacherState) { state, persisted ->
+            if (!state.teacherLoaded) {
+                state.teacher
+            } else {
+                TeacherAutoSave.prepare(
+                    draft = state.teacher,
+                    persisted = persisted,
+                    hasFishKey = state.hasFishKey,
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, TeacherProfile())
 
     init {
         viewModelScope.launch {
@@ -79,6 +101,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             teacherStore.settings.collect { stored ->
                 persistedTeacher = stored
+                persistedTeacherState.value = stored
                 _uiState.update { state ->
                     if (state.teacherLoaded) {
                         // Later emissions come from our own writes. Keep the
@@ -663,6 +686,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             avatarStore.delete(previousAvatar)
         }
         persistedTeacher = clean
+        persistedTeacherState.value = clean
         clean
     }
 

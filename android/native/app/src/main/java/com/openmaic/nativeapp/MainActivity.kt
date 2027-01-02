@@ -75,6 +75,7 @@ private fun OpenMaicApp() {
     var selected by remember { mutableIntStateOf(0) }
     val settingsViewModel: SettingsViewModel = viewModel()
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val activeTeacher by settingsViewModel.activeTeacher.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, settingsViewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -163,7 +164,7 @@ private fun OpenMaicApp() {
                 showingClassroom -> ClassroomScreen(
                     course = courseState.selectedCourse!!,
                     classroom = courseState.classroom!!,
-                    teacher = settingsState.teacher,
+                    teacher = activeTeacher,
                     onBack = courseViewModel::closeClassroom,
                     onSend = courseViewModel::sendAnswer,
                     onRetry = courseViewModel::retryClassroom,

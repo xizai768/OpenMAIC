@@ -16,6 +16,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -113,20 +115,22 @@ class ExternalTtsClient(
             requestBuilder.header("Authorization", "Bearer $key")
         }
         return awaitCall(requestBuilder.build()) { response ->
-            val bytes = response.body?.bytes() ?: ByteArray(0)
+            val body = response.body
             if (!response.isSuccessful) {
-                throw failure(response.code, bytes.toString(Charsets.UTF_8))
-            }
-            if (bytes.isEmpty()) throw VoiceServiceException("通用 TTS 服务没有返回音频")
-            if (bytes.size > MAX_AUDIO_BYTES) {
-                throw VoiceServiceException("通用 TTS 返回的音频过大，无法播放")
+                val errorText = body?.let { readTextLimited(it) }.orEmpty()
+                throw failure(response.code, errorText)
             }
             val contentType = response.header("Content-Type").orEmpty().lowercase()
             if (contentType.contains("json") ||
                 contentType.startsWith("text/") ||
-                contentType.contains("html") ||
-                bytes.firstOrNull() == '{'.code.toByte()
+                contentType.contains("html")
             ) {
+                val errorText = body?.let { readTextLimited(it) }.orEmpty()
+                throw failureFromBody(errorText)
+            }
+            val bytes = body?.let { readAudioBytes(it) } ?: ByteArray(0)
+            if (bytes.isEmpty()) throw VoiceServiceException("通用 TTS 服务没有返回音频")
+            if (bytes.firstOrNull() == '{'.code.toByte()) {
                 throw failureFromBody(bytes.toString(Charsets.UTF_8))
             }
             bytes
@@ -176,6 +180,47 @@ class ExternalTtsClient(
         return VoiceServiceException(message, error.message?.take(200))
     }
 
+    private fun readAudioBytes(body: ResponseBody): ByteArray {
+        val declared = body.contentLength()
+        if (declared > MAX_AUDIO_BYTES.toLong()) {
+            throw VoiceServiceException("通用 TTS 返回的音频过大，无法播放")
+        }
+        return body.byteStream().use { input ->
+            val initial = if (declared in 0L..MAX_AUDIO_BYTES.toLong()) {
+                declared.toInt()
+            } else {
+                8192
+            }
+            val output = ByteArrayOutputStream(initial)
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > MAX_AUDIO_BYTES) {
+                    throw VoiceServiceException("通用 TTS 返回的音频过大，无法播放")
+                }
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray()
+        }
+    }
+
+    private fun readTextLimited(body: ResponseBody): String =
+        body.byteStream().use { input ->
+            val output = ByteArrayOutputStream(1024)
+            val buffer = ByteArray(4096)
+            var total = 0
+            while (total < MAX_ERROR_BYTES) {
+                val read = input.read(buffer, 0, minOf(buffer.size, MAX_ERROR_BYTES - total))
+                if (read == -1) break
+                output.write(buffer, 0, read)
+                total += read
+            }
+            output.toByteArray().toString(Charsets.UTF_8)
+        }
+
     private fun failure(code: Int, body: String): VoiceServiceException {
         val message = when (code) {
             400 -> "通用 TTS 请求参数不正确（400）"
@@ -223,6 +268,7 @@ class ExternalTtsClient(
         private const val USER_AGENT = "OpenMAIC-Native"
         private const val MAX_TTS_BYTES = 250_000
         private const val MAX_AUDIO_BYTES = 16 * 1024 * 1024
+        private const val MAX_ERROR_BYTES = 64 * 1024
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
