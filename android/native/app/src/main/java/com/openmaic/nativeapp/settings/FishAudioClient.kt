@@ -1,8 +1,7 @@
 package com.openmaic.nativeapp.settings
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -12,10 +11,13 @@ import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -46,7 +48,7 @@ class FishAudioClient(
         title: String,
         audioFile: File,
         mimeType: String,
-    ): ClonedVoice = withContext(Dispatchers.IO) {
+    ): ClonedVoice {
         val key = requireKey(apiKey)
         val cleanTitle = title.trim().take(80)
         if (cleanTitle.isEmpty()) throw VoiceServiceException("请先填写音色名称")
@@ -98,7 +100,7 @@ class FishAudioClient(
         if (current.hasFailed()) {
             throw VoiceServiceException("Fish Audio 音色克隆失败，请换一段更清晰的录音重试")
         }
-        ClonedVoice(
+        return ClonedVoice(
             id = current.id!!,
             title = cleanTitle,
             state = current.state?.takeIf { it.isNotBlank() }
@@ -111,10 +113,10 @@ class FishAudioClient(
         text: String,
         voiceId: String,
         model: String = MODEL_FREE,
-    ): ByteArray = withContext(Dispatchers.IO) {
+    ): ByteArray {
         val key = requireKey(apiKey)
         val cleanText = text.trim()
-        if (cleanText.isEmpty()) return@withContext ByteArray(0)
+        if (cleanText.isEmpty()) return ByteArray(0)
         if (voiceId.isBlank()) throw VoiceServiceException("还没有可用的自定义音色")
         if (cleanText.toByteArray(Charsets.UTF_8).size > MAX_TTS_BYTES) {
             throw VoiceServiceException("这段文字太长，无法一次朗读")
@@ -135,48 +137,75 @@ class FishAudioClient(
             .header("User-Agent", USER_AGENT)
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        try {
-            client.newCall(request).execute().use { response ->
-                val bytes = response.body?.bytes() ?: ByteArray(0)
-                if (!response.isSuccessful) {
-                    throw failure(response.code, bytes.toString(Charsets.UTF_8))
-                }
-                if (bytes.isEmpty()) throw VoiceServiceException("Fish Audio 没有返回音频")
-                val contentType = response.header("Content-Type").orEmpty().lowercase()
-                if (contentType.contains("json") || contentType.startsWith("text/") ||
-                    bytes.firstOrNull() == '{'.code.toByte()
-                ) {
-                    throw failureFromBody(bytes.toString(Charsets.UTF_8))
-                }
-                bytes
+        return awaitCall(request) { response ->
+            val bytes = response.body?.bytes() ?: ByteArray(0)
+            if (!response.isSuccessful) {
+                throw failure(response.code, bytes.toString(Charsets.UTF_8))
             }
-        } catch (e: VoiceServiceException) {
-            throw e
-        } catch (e: IOException) {
-            throw VoiceServiceException("无法连接 Fish Audio，请检查网络后重试", e.message?.take(200))
+            if (bytes.isEmpty()) throw VoiceServiceException("Fish Audio 没有返回音频")
+            val contentType = response.header("Content-Type").orEmpty().lowercase()
+            if (contentType.contains("json") || contentType.startsWith("text/") ||
+                bytes.firstOrNull() == '{'.code.toByte()
+            ) {
+                throw failureFromBody(bytes.toString(Charsets.UTF_8))
+            }
+            bytes
         }
     }
 
-    private fun <T> executeJson(request: Request, parse: (String) -> T): T {
-        try {
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw failure(response.code, body)
-                if (body.isBlank()) throw VoiceServiceException("Fish Audio 没有返回内容")
-                return try {
-                    parse(body)
-                } catch (e: SerializationException) {
-                    throw VoiceServiceException("Fish Audio 返回了无法解析的内容", e.message?.take(200))
-                } catch (e: IllegalArgumentException) {
-                    throw VoiceServiceException("Fish Audio 返回了无法解析的内容", e.message?.take(200))
-                }
+    private suspend fun <T> executeJson(request: Request, parse: (String) -> T): T =
+        awaitCall(request) { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw failure(response.code, body)
+            if (body.isBlank()) throw VoiceServiceException("Fish Audio 没有返回内容")
+            try {
+                parse(body)
+            } catch (e: SerializationException) {
+                throw VoiceServiceException("Fish Audio 返回了无法解析的内容", e.message?.take(200))
+            } catch (e: IllegalArgumentException) {
+                throw VoiceServiceException("Fish Audio 返回了无法解析的内容", e.message?.take(200))
             }
-        } catch (e: VoiceServiceException) {
-            throw e
-        } catch (e: IOException) {
-            throw VoiceServiceException("无法连接 Fish Audio，请检查网络后重试", e.message?.take(200))
         }
-    }
+
+    /**
+     * Runs an OkHttp call and cancels it when the coroutine is cancelled, so
+     * stopping speech or leaving the screen does not leave a request (and its
+     * billable TTS generation) running in the background.
+     */
+    private suspend fun <T> awaitCall(request: Request, read: (Response) -> T): T =
+        suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!continuation.isActive) return
+                    continuation.resumeWith(Result.failure(networkFailure(e)))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (!continuation.isActive) {
+                        response.close()
+                        return
+                    }
+                    val result = runCatching { response.use(read) }
+                    if (result.isSuccess) {
+                        continuation.resumeWith(Result.success(result.getOrThrow()))
+                    } else {
+                        val failure = result.exceptionOrNull()
+                        val mapped: Throwable = when (failure) {
+                            is VoiceServiceException -> failure
+                            is IOException -> networkFailure(failure)
+                            null -> VoiceServiceException("Fish Audio 请求失败，请稍后重试")
+                            else -> failure
+                        }
+                        continuation.resumeWith(Result.failure(mapped))
+                    }
+                }
+            })
+        }
+
+    private fun networkFailure(error: IOException): VoiceServiceException =
+        VoiceServiceException("无法连接 Fish Audio，请检查网络后重试", error.message?.take(200))
 
     private fun parseModel(body: String): FishModel =
         json.decodeFromString<FishModelDto>(body).let { dto ->

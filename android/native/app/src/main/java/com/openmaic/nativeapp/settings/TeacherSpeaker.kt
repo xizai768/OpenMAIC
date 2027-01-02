@@ -150,12 +150,22 @@ class TeacherSpeaker(context: Context) {
         if (speechChunks.isEmpty()) return true
         val myGeneration = generation
         val rate = teacher.voiceRate.coerceIn(0.5f, 2.0f)
+        val pitch = teacher.voicePitch.coerceIn(0.5f, 2.0f)
         val model = teacher.customVoiceModel
         busy = true
         customJob = scope.launch {
             try {
                 val key = apiKeyOverride?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: voiceKeyStore.readApiKey()
+                    ?: try {
+                        voiceKeyStore.readApiKey()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (myGeneration == generation) {
+                            error = "读取保存的 Fish Audio API Key 失败，请在设置里重新填写"
+                        }
+                        return@launch
+                    }
                 if (key.isNullOrBlank()) {
                     if (myGeneration == generation) {
                         error = "请先填写并保存 Fish Audio API Key"
@@ -166,7 +176,7 @@ class TeacherSpeaker(context: Context) {
                     val audio = fishClient.synthesize(key, chunk, voiceId, model)
                     val file = writeTempAudio(audio)
                     try {
-                        playAudio(file, rate)
+                        playAudio(file, rate, pitch)
                     } finally {
                         file.delete()
                     }
@@ -175,7 +185,12 @@ class TeacherSpeaker(context: Context) {
                 throw e
             } catch (e: Exception) {
                 if (myGeneration == generation) {
-                    error = e.message ?: "自定义音色朗读失败"
+                    val detail = (e as? VoiceServiceException)?.detail
+                    error = if (detail.isNullOrBlank()) {
+                        e.message ?: "自定义音色朗读失败"
+                    } else {
+                        "${e.message ?: "自定义音色朗读失败"}：$detail"
+                    }
                 }
             } finally {
                 if (myGeneration == generation) {
@@ -201,7 +216,7 @@ class TeacherSpeaker(context: Context) {
         file
     }
 
-    private suspend fun playAudio(file: File, speed: Float) =
+    private suspend fun playAudio(file: File, speed: Float, pitch: Float) =
         suspendCancellableCoroutine<Unit> { continuation ->
             val player = MediaPlayer()
             val finished = AtomicBoolean(false)
@@ -240,7 +255,7 @@ class TeacherSpeaker(context: Context) {
                     runCatching {
                         prepared.playbackParams = prepared.playbackParams
                             .setSpeed(speed)
-                            .setPitch(1.0f)
+                            .setPitch(pitch)
                     }
                     prepared.start()
                 }

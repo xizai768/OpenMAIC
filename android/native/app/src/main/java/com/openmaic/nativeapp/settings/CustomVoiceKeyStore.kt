@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -30,7 +31,11 @@ class CustomVoiceKeyStore(private val context: Context) {
         .catch { error ->
             if (error is IOException) emit(emptyPreferences()) else throw error
         }
-        .map { prefs -> !prefs[Keys.API_KEY_ENC].isNullOrBlank() }
+        .map { prefs ->
+            val encrypted = prefs[Keys.API_KEY_ENC] ?: return@map false
+            ApiKeyVault.decrypt(encrypted)?.isNotBlank() == true
+        }
+        .flowOn(Dispatchers.IO)
 
     suspend fun save(apiKey: String) = withContext(Dispatchers.IO) {
         val plain = apiKey.trim()

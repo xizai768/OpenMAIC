@@ -1,11 +1,16 @@
 package com.openmaic.nativeapp.settings
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,7 +61,7 @@ class FishAudioClientTest {
         assertEquals("POST", request.method)
         assertEquals("Bearer fish-key", request.getHeader("Authorization"))
         assertEquals("s3-pro-free", request.getHeader("model"))
-        assertEquals("application/json", request.getHeader("Content-Type"))
+        assertTrue(request.getHeader("Content-Type").orEmpty().startsWith("application/json"))
         val body = request.body.readUtf8()
         assertTrue(body.contains("\"text\":\"你好，纳西妲\""))
         assertTrue(body.contains("\"reference_id\":\"voice-1\""))
@@ -222,6 +227,27 @@ class FishAudioClientTest {
         } finally {
             sample.delete()
         }
+    }
+
+    @Test
+    fun cancelsTheRequestWhenTheCoroutineIsCancelled() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "audio/mpeg")
+                .setBody("too late")
+                .setBodyDelay(3, TimeUnit.SECONDS),
+        )
+        val job = async(Dispatchers.Default) {
+            apiClient().synthesize("fish-key", "测试", "voice-1")
+        }
+
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        withTimeout(1_500) {
+            job.cancelAndJoin()
+        }
+
+        assertTrue(job.isCancelled)
     }
 
     @Test

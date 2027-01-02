@@ -115,7 +115,8 @@ fun SettingsScreen(
     var lastVoiceNotice by remember { mutableStateOf(uiState.voiceNotice) }
     var lastTeacherNotice by remember { mutableStateOf(uiState.teacherNotice) }
     val teacher = uiState.teacher
-    val voiceBusy = uiState.teacherSaving || uiState.voiceCloning || uiState.voiceSampleImporting
+    val voiceBusy = uiState.teacherSaving || uiState.avatarImporting ||
+        uiState.voiceCloning || uiState.voiceSampleImporting
     LaunchedEffect(uiState.voiceSample?.path) {
         voiceConsent = false
     }
@@ -283,7 +284,7 @@ fun SettingsScreen(
                     value = teacher.name,
                     onValueChange = onTeacherNameChange,
                     singleLine = true,
-                    enabled = !uiState.teacherSaving,
+                    enabled = !voiceBusy,
                     placeholder = { Text("给老师起个名字") },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -301,7 +302,7 @@ fun SettingsScreen(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.clickable(
-                                enabled = !uiState.teacherSaving && !uiState.avatarImporting,
+                                enabled = !voiceBusy,
                             ) { onTeacherPresetChange(preset.id) },
                         ) {
                             Box(
@@ -333,7 +334,7 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
                         onClick = { avatarPicker.launch("image/*") },
-                        enabled = !uiState.teacherSaving && !uiState.avatarImporting,
+                        enabled = !voiceBusy,
                     ) {
                         if (uiState.avatarImporting) {
                             CircularProgressIndicator(
@@ -348,7 +349,7 @@ fun SettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         TextButton(
                             onClick = onTeacherCustomAvatarRemoved,
-                            enabled = !uiState.teacherSaving && !uiState.avatarImporting,
+                            enabled = !voiceBusy,
                         ) {
                             Text("移除自定义头像", color = Muted)
                         }
@@ -365,7 +366,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = teacher.styleKey == style.key,
                                 onClick = { onTeacherStyleChange(style.key) },
-                                enabled = !uiState.teacherSaving,
+                                enabled = !voiceBusy,
                                 label = { Text(style.label) },
                                 modifier = Modifier.weight(1f),
                             )
@@ -380,7 +381,7 @@ fun SettingsScreen(
                     onValueChange = onTeacherCustomPromptChange,
                     label = { Text("教学风格补充（可选）") },
                     placeholder = { Text("例如：多举生活中的例子，语气活泼一点") },
-                    enabled = !uiState.teacherSaving,
+                    enabled = !voiceBusy,
                     minLines = 2,
                     maxLines = 4,
                     supportingText = { Text("最多 200 字") },
@@ -489,7 +490,7 @@ fun SettingsScreen(
                         singleLine = true,
                         enabled = !voiceBusy,
                         supportingText = {
-                            Text("使用 Android Keystore 加密保存在本机；点“保存老师设置”后生效。Scoped Key 需包含语音合成和音色模型权限。")
+                            Text("使用 Android Keystore 加密保存；克隆成功时会自动保存，也可点“保存老师设置”。Scoped Key 需包含语音合成和音色模型权限。")
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -641,13 +642,13 @@ fun SettingsScreen(
                         Text(
                             when {
                                 uiState.voiceCloning -> "正在克隆…"
-                                teacher.customVoiceId.isNotBlank() -> "用这段录音重新克隆"
-                                else -> "克隆我的音色"
+                                teacher.customVoiceId.isNotBlank() -> "重新克隆并保存"
+                                else -> "克隆并保存音色"
                             },
                         )
                     }
                     Text(
-                        "克隆成功后，参考录音会从本机缓存删除，音色模型保存在你的 Fish Audio 账户；重新克隆不会自动删除旧音色。克隆是否收费、额度如何计算，以 Fish Audio 官网为准。",
+                        "克隆成功会自动保存并启用该音色，参考录音会从本机缓存删除，音色模型保存在你的 Fish Audio 账户；重新克隆不会自动删除旧音色。克隆是否收费、额度如何计算，以 Fish Audio 官网为准。",
                         color = Muted,
                         fontSize = 11.sp,
                         lineHeight = 17.sp,
@@ -691,17 +692,16 @@ fun SettingsScreen(
                     enabled = !voiceBusy,
                     onChange = onTeacherRateChange,
                 )
-                if (!teacher.usesCustomVoice) {
-                    LabeledSlider(
-                        label = "音调",
-                        value = teacher.voicePitch,
-                        range = 0.5f..2.0f,
-                        enabled = !voiceBusy,
-                        onChange = onTeacherPitchChange,
-                    )
-                } else {
+                LabeledSlider(
+                    label = "音调",
+                    value = teacher.voicePitch,
+                    range = 0.5f..2.0f,
+                    enabled = !voiceBusy,
+                    onChange = onTeacherPitchChange,
+                )
+                if (teacher.usesCustomVoice) {
                     Text(
-                        "音色由参考录音决定，自定义音色不能调音调；可以调整语速。",
+                        "音色由参考录音决定；语速和音调在本机调整。",
                         color = Muted,
                         fontSize = 11.sp,
                         lineHeight = 17.sp,
@@ -748,7 +748,7 @@ fun SettingsScreen(
                     }
                     Button(
                         onClick = onSaveTeacher,
-                        enabled = !voiceBusy && !uiState.avatarImporting,
+                        enabled = !voiceBusy,
                         modifier = Modifier.weight(1f),
                     ) {
                         if (uiState.teacherSaving) {

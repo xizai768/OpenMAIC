@@ -320,7 +320,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cloneCustomVoice() {
         val state = _uiState.value
-        if (state.voiceCloning || state.voiceSampleImporting || state.teacherSaving) return
+        if (state.voiceCloning || state.voiceSampleImporting || state.teacherSaving || state.avatarImporting) return
         val sample = state.voiceSample
         if (sample == null) {
             _uiState.update {
@@ -333,6 +333,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 voiceCloning = true,
                 voiceNotice = null,
+                teacherNotice = null,
                 teacher = it.teacher.copy(customVoiceTitle = title),
             )
         }
@@ -355,25 +356,46 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                     audioFile = File(sample.path),
                     mimeType = sample.mimeType,
                 )
+                val draft = state.teacher.copy(
+                    voiceMode = TeacherVoiceModes.CUSTOM,
+                    customVoiceId = cloned.id,
+                    customVoiceTitle = title,
+                ).normalized()
+                var saveError: Exception? = null
+                try {
+                    persistTeacherProfile(draft, typedKey)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    saveError = e
+                }
                 voiceSamples.delete(sample.path)
                 _uiState.update { current ->
+                    val saved = saveError == null
                     current.copy(
-                        teacher = current.teacher.copy(
-                            voiceMode = TeacherVoiceModes.CUSTOM,
-                            customVoiceId = cloned.id,
-                            customVoiceTitle = title,
-                        ),
+                        teacher = draft,
                         voiceSample = if (current.voiceSample?.path == sample.path) null else current.voiceSample,
                         voiceCloning = false,
-                        voiceNotice = ConnectionTestResult(
-                            true,
-                            if (cloned.state == "trained") {
-                                "音色克隆完成，点“保存老师设置”后启用"
-                            } else {
-                                "音色克隆已提交，可能仍在处理中；保存后可以试听"
-                            },
-                            "音色 ID：${cloned.id}",
-                        ),
+                        fishKeyInput = if (saved) "" else current.fishKeyInput,
+                        hasFishKey = current.hasFishKey || (saved && typedKey != null),
+                        teacherNotice = null,
+                        voiceNotice = if (saved) {
+                            ConnectionTestResult(
+                                true,
+                                if (cloned.state == "trained") {
+                                    "音色克隆完成并已启用"
+                                } else {
+                                    "音色克隆已提交，可能仍在处理中；稍后可试听"
+                                },
+                                "音色 ID：${cloned.id}",
+                            )
+                        } else {
+                            ConnectionTestResult(
+                                false,
+                                "音色克隆成功，但自动保存失败，请点“保存老师设置”重试",
+                                saveError?.message,
+                            )
+                        },
                     )
                 }
             } catch (e: CancellationException) {
@@ -395,7 +417,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveTeacher() {
         val state = _uiState.value
-        if (state.teacherSaving || state.voiceCloning || state.voiceSampleImporting) return
+        if (state.teacherSaving || state.voiceCloning || state.voiceSampleImporting || state.avatarImporting) return
         val draft = state.teacher.normalized()
         val typedKey = state.fishKeyInput.trim().takeIf { it.isNotEmpty() }
         _uiState.update { it.copy(teacherSaving = true, teacherNotice = null) }
@@ -426,21 +448,14 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             try {
-                if (typedKey != null) {
-                    voiceKeyStore.save(typedKey)
-                }
-                teacherStore.save(draft)
-                val previousAvatar = persistedTeacher.avatarImage
-                if (previousAvatar.isNotBlank() && previousAvatar != draft.avatarImage) {
-                    avatarStore.delete(previousAvatar)
-                }
-                persistedTeacher = draft
+                val saved = persistTeacherProfile(draft, typedKey)
                 _uiState.update {
                     it.copy(
-                        teacher = draft,
+                        teacher = saved,
                         teacherSaving = false,
                         fishKeyInput = "",
                         hasFishKey = it.hasFishKey || typedKey != null,
+                        voiceNotice = null,
                         teacherNotice = ConnectionTestResult(true, "老师设置已保存"),
                     )
                 }
@@ -492,6 +507,23 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (name.isNotBlank() && name != persistedTeacher.avatarImage) {
             avatarStore.delete(name)
         }
+    }
+
+    private suspend fun persistTeacherProfile(
+        profile: TeacherProfile,
+        fishApiKey: String?,
+    ): TeacherProfile {
+        val clean = profile.normalized()
+        if (fishApiKey != null) {
+            voiceKeyStore.save(fishApiKey)
+        }
+        teacherStore.save(clean)
+        val previousAvatar = persistedTeacher.avatarImage
+        if (previousAvatar.isNotBlank() && previousAvatar != clean.avatarImage) {
+            avatarStore.delete(previousAvatar)
+        }
+        persistedTeacher = clean
+        return clean
     }
 
     private suspend fun readStoredFishKeyOrNull(): String? =
