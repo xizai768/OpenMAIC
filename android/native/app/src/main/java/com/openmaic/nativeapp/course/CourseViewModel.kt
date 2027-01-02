@@ -415,8 +415,9 @@ class CourseViewModel(app: Application) : AndroidViewModel(app) {
                         MaterialContent(it.name, it.text, it.note)
                     },
                 )
+                val effectiveTopic = topic.ifEmpty { plan.title.trim() }
                 val courseId = repository.savePlan(
-                    topic = topic,
+                    topic = effectiveTopic,
                     goal = state.goal.trim(),
                     level = state.level,
                     plan = plan,

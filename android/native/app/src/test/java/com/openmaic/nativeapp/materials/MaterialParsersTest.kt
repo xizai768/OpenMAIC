@@ -19,7 +19,7 @@ class MaterialParsersTest {
         assertEquals(MaterialKind.SLIDES, MaterialTypes.detect("slides.pptx", null))
         assertEquals(MaterialKind.SPREADSHEET, MaterialTypes.detect("grades.xlsx", null))
         assertEquals(MaterialKind.TEXT, MaterialTypes.detect("readme.md", null))
-        assertEquals(MaterialKind.EPUB, MaterialTypes.detect("book.epub", null))
+        assertEquals(MaterialKind.EBOOK, MaterialTypes.detect("book.epub", null))
         assertEquals(MaterialKind.PDF, MaterialTypes.detect("no_extension", "application/pdf"))
         assertEquals(MaterialKind.IMAGE, MaterialTypes.detect("photo", "image/png"))
         assertEquals(MaterialKind.UNKNOWN, MaterialTypes.detect("old.doc", null))
