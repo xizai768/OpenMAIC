@@ -91,7 +91,7 @@ class MaterialExtractor(context: Context) {
                     MaterialKind.WORD -> MaterialExtractionResult(MaterialParsers.extractDocx(file))
                     MaterialKind.SLIDES -> MaterialExtractionResult(MaterialParsers.extractPptx(file))
                     MaterialKind.SPREADSHEET -> MaterialExtractionResult(MaterialParsers.extractXlsx(file))
-                    MaterialKind.EPUB -> MaterialExtractionResult(MaterialParsers.extractEpub(file))
+                    MaterialKind.EBOOK -> MaterialExtractionResult(MaterialParsers.extractEpub(file))
                     MaterialKind.TEXT -> extractText(file, info.name)
                     MaterialKind.UNKNOWN -> throw MaterialParseException(MaterialTypes.unsupportedReason(info.name))
                 }
