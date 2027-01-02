@@ -1,7 +1,6 @@
 import { cp, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
 import { EXTERNAL_PACKAGES } from '../../../scripts/build-runtime.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -37,29 +36,27 @@ await mkdir(nodeModules, { recursive: true });
 // development versions. yaml is installed by the Android host because it is
 // a transitive dependency of the app's tooling, not a root direct dependency.
 async function findInstalledPackage(packageName, fromDirectory) {
-  // Use Node's own resolver so pnpm's virtual-store and peer-dependency
-  // symlink layout is handled exactly as it is at runtime.
-  const requireFromPackage = createRequire(path.join(fromDirectory, 'package.json'));
-  let resolvedEntry;
-  try {
-    resolvedEntry = requireFromPackage.resolve(packageName);
-  } catch (error) {
-    throw new Error(`Runtime dependency "${packageName}" was not resolvable from ${fromDirectory}: ${error.message}`);
-  }
-
-  let directory = path.dirname(resolvedEntry);
+  // Do not use require.resolve(packageName): some valid ESM packages (notably
+  // AWS SDK's nested-clients) intentionally have no "exports" main condition.
+  // Walk Node's node_modules lookup locations and inspect package manifests
+  // directly, following pnpm's symlinks to the real package directory.
+  let directory = fromDirectory;
   while (directory.startsWith(root)) {
+    const candidate = path.join(directory, 'node_modules', ...packageName.split('/'));
     try {
-      const manifest = JSON.parse(await readFile(path.join(directory, 'package.json'), 'utf8'));
-      if (manifest.name === packageName) return directory;
+      const manifestPath = path.join(candidate, 'package.json');
+      const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+      if (manifest.name === packageName) {
+        return await import('node:fs/promises').then(({ realpath }) => realpath(candidate));
+      }
     } catch {
-      // Continue walking toward the package root.
+      // This lookup location does not contain the requested package.
     }
     const parent = path.dirname(directory);
     if (parent === directory) break;
     directory = parent;
   }
-  throw new Error(`Could not locate package root for "${packageName}" resolved from ${fromDirectory}`);
+  throw new Error(`Runtime dependency "${packageName}" was not found in node_modules lookup paths from ${fromDirectory}`);
 }
 
 const copiedPackages = new Set();
