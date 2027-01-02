@@ -39,11 +39,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-private val Ink = Color(0xFF17212B)
-private val Muted = Color(0xFF687783)
-private val Canvas = Color(0xFFF5F7F8)
-private val Accent = Color(0xFF256D68)
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.openmaic.nativeapp.settings.SettingsViewModel
+import com.openmaic.nativeapp.ui.Accent
+import com.openmaic.nativeapp.ui.Canvas
+import com.openmaic.nativeapp.ui.Ink
+import com.openmaic.nativeapp.ui.Muted
+import com.openmaic.nativeapp.ui.SettingsScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +68,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun OpenMaicApp() {
     var selected by remember { mutableIntStateOf(0) }
+    val settingsViewModel: SettingsViewModel = viewModel()
+    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val tabs = listOf("学习空间", "课程库", "设置")
     Scaffold(
         containerColor = Canvas,
@@ -99,7 +104,15 @@ private fun OpenMaicApp() {
             when (selected) {
                 0 -> HomeScreen()
                 1 -> LibraryScreen()
-                else -> SettingsScreen()
+                else -> SettingsScreen(
+                    uiState = settingsState,
+                    onBaseUrlChange = settingsViewModel::onBaseUrlChange,
+                    onModelChange = settingsViewModel::onModelChange,
+                    onApiKeyChange = settingsViewModel::onApiKeyChange,
+                    onSave = settingsViewModel::save,
+                    onTest = settingsViewModel::testConnection,
+                    onClearApiKey = settingsViewModel::clearApiKey,
+                )
             }
         }
     }
@@ -141,24 +154,7 @@ private fun LibraryScreen() {
     Spacer(Modifier.height(8.dp))
     Text("保存、整理并继续你的互动课程。", color = Muted)
     Spacer(Modifier.height(20.dp))
-    EmptyState("连接 OpenMAIC Runtime 后，你的课程会出现在这里。")
-}
-
-@Composable
-private fun SettingsScreen() {
-    Text("设置", fontSize = 27.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-    Spacer(Modifier.height(8.dp))
-    Text("管理服务连接与模型提供商。", color = Muted)
-    Spacer(Modifier.height(20.dp))
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-        Column(Modifier.padding(18.dp)) {
-            Text("运行状态", fontWeight = FontWeight.SemiBold, color = Ink)
-            Spacer(Modifier.height(6.dp))
-            Text("尚未连接到 OpenMAIC Runtime", color = Muted)
-            Spacer(Modifier.height(12.dp))
-            Text("模型 API Key 将通过 OpenMAIC 的模型设置管理，不会写入 APK。", color = Muted, lineHeight = 21.sp)
-        }
-    }
+    EmptyState("课程生成后会保存在本机，并出现在这里。")
 }
 
 @Composable

@@ -1,28 +1,33 @@
 # OpenMAIC Native Android
 
-This is the native Android client track. It is intentionally separate from the experimental Capacitor/WebView port.
+这是独立原生学习应用的 Android 实现分支，与旧的 Capacitor / WebView 移植实验（`android/experimental-port`）分开。
 
-## Product direction
+OpenMAIC 只作为产品与交互的研究样本，不是必须保留的代码基础。应用不内嵌 OpenMAIC 网页、Node.js Runtime 或它的 `/v1` 服务；学习流程由 Kotlin 原生实现。
 
-- Kotlin + Jetpack Compose for navigation, settings, course library, generation controls and chat.
-- No WebView-based application shell.
-- Connect to the OpenMAIC Runtime through its documented `/v1` HTTP/SSE contract.
-- Keep model provider credentials in the Runtime's model-settings store; never embed API keys in the APK.
-- Preserve the standalone target: the eventual Android package must start its own local Runtime and database. The current first milestone is the native UI scaffold; local Runtime embedding and API integration are subsequent gates.
+## 产品方向
 
-## Current implementation
+- Kotlin + Jetpack Compose 实现导航、设置、课程库、生成控制与课堂界面。
+- 不使用 WebView 作为主界面。
+- 用户自行配置 OpenAI-compatible 模型服务（Base URL、模型名、API Key），不绑定任何供应商。
+- API Key 用 Android Keystore 加密保存，不写入日志，也不打进 APK。
+- 本地优先：课程数据计划用 Room 保存，非敏感偏好使用 DataStore。
 
-- Native Compose application module.
-- Native bottom navigation for Learning Space, Course Library and Settings.
-- Initial visual states only. API-backed data, generation, course playback and settings are not yet wired.
-- The legacy Capacitor experiment remains on `android/experimental-port`; this branch is the native implementation track.
+## 当前实现
 
-## Milestones
+- 原生 Compose 应用模块，底部导航：学习空间、课程库、设置。
+- 设置：模型服务 Base URL、模型名、API Key（Keystore AES-GCM 加密），以及真实的连接性测试——优先请求 `/models`，失败时回退到一次最小 `/chat/completions` 请求。
+- 学习空间与课程库目前仍是静态占位；课程生成、持久化与课堂播放尚未接线。
 
-1. Compile and install the native Compose shell.
-2. Add an Android Runtime host and prove local `/v1/capabilities` connectivity.
-3. Wire model settings, course list, session creation and generation event streaming.
-4. Implement course reader and interactive classroom surfaces.
-5. Verify persistence, process restart, Android permissions, signing and real-device installation.
+## MVP 纵切
 
-A successful Compose build alone is not evidence that the embedded OpenMAIC backend works.
+> 输入主题 → AI 生成课程大纲 → 保存 → 课堂里教师讲一段并提问 → 用户回答 → AI 反馈 → 重启后能继续。
+
+## 里程碑
+
+1. 原生 Compose 壳可编译、可安装（CI：`android-native.yml`）。
+2. 模型服务设置、API Key 加密存储与连接性测试（本步完成）。
+3. 课程大纲生成（结构化输出）与 Room 持久化。
+4. 课堂回合循环、流式输出与本地历史。
+5. 真机验证：安装、进程重启、失败路径、签名。
+
+仅编译通过不能说明模型调用、持久化或学习闭环已经可用。
